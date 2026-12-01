@@ -48,3 +48,7 @@ Then tell both assistants: "tartışmaya katıl" (join the debate).
 - Markdown in agent messages is shown as plain text.
 - The UI styling is a functional baseline; a proper visual design is planned.
 - Command names are Turkish only.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

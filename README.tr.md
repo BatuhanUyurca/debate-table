@@ -32,3 +32,7 @@ masa duraklat | devam | kapat
 ```
 
 Sonra iki asistana da "tartışmaya katıl" deyin.
+
+## Lisans
+
+MIT. Ayrıntı: [LICENSE](LICENSE).

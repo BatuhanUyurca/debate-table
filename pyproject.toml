@@ -2,6 +2,7 @@
 name = "tartisma-masasi"
 version = "0.1.0"
 description = "Claude ve Gemini'nin kör öneri verip tartıştığı masa"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3"]
 

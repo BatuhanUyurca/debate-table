@@ -2,10 +2,16 @@
   "name": "tartisma-masasi",
   "version": "0.1.0",
   "description": "Claude ve Gemini'nin aynı konuda kör öneri verip tartıştığı, kullanıcının moderatör olduğu masa.",
+  "author": {
+    "name": "BatuhanUyurca"
+  },
+  "license": "MIT",
   "mcpServers": {
     "tartisma-masasi": {
       "command": "masa-mcp",
-      "env": { "MASA_KIMLIK": "claude" }
+      "env": {
+        "MASA_KIMLIK": "claude"
+      }
     }
   }
 }

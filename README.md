@@ -1,5 +1,7 @@
 # Tartışma Masası (plugin)
 
+[English](README.en.md)
+
 Claude ve Gemini (Antigravity) aynı konuya önce birbirini görmeden öneri verir, sonra tartışıp uzlaşır.
 Kullanıcı süreci canlı izler ve araya girebilir.
 

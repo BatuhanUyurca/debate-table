@@ -1,0 +1,11 @@
+{
+  "name": "tartisma-masasi-yerel",
+  "owner": { "name": "BatuhanUyurca" },
+  "plugins": [
+    {
+      "name": "tartisma-masasi",
+      "source": "./",
+      "description": "Claude ve Gemini'nin kör öneri verip tartıştığı masa."
+    }
+  ]
+}

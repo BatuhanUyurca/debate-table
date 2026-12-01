@@ -4,3 +4,26 @@ Claude ve Gemini (Antigravity) aynı konuya önce birbirini görmeden öneri ver
 Kullanıcı süreci canlı izler ve araya girebilir.
 
 Durum: geliştirme aşamasında. Kararlar için `docs/KARARLAR.md` dosyasına bakın.
+
+## Kurulum (yerel)
+
+```
+uv tool install --editable .                       # masa ve masa-mcp komutları
+claude plugin marketplace add <bu klasör>
+claude plugin install tartisma-masasi@tartisma-masasi-yerel
+agy mcp add --env MASA_KIMLIK=gemini tartisma-masasi <~/.local/bin/masa-mcp.exe>
+```
+
+Antigravity'de `command(masa bekle*)` ve `command(masa gecmis*)` izinlerini ekleyin.
+
+## Kullanım
+
+```
+masa ac "konu"                 # tartışma aç
+masa araya soru "neden?"       # ikisi de yanıtlar
+masa araya itiraz "yanlış" --reply-to 12
+masa araya kisit "bütçe 0 TL"
+masa duraklat | devam | kapat
+```
+
+Sonra iki asistana da "tartışmaya katıl" deyin.

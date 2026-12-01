@@ -1,5 +1,11 @@
 {
   "name": "tartisma-masasi",
   "version": "0.1.0",
-  "description": "Claude ve Gemini'nin aynı konuda kör öneri verip tartıştığı, kullanıcının moderatör olduğu masa."
+  "description": "Claude ve Gemini'nin aynı konuda kör öneri verip tartıştığı, kullanıcının moderatör olduğu masa.",
+  "mcpServers": {
+    "tartisma-masasi": {
+      "command": "masa-mcp",
+      "env": { "MASA_KIMLIK": "claude" }
+    }
+  }
 }

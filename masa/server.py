@@ -14,10 +14,12 @@ from mcp.server.mcpserver import MCPServer
 
 from . import db
 
-KURALLAR = """Tartışma Masası: Claude ve Gemini aynı konuda önce kör öneri verir, sonra tartışır. Kullanıcı moderatördür.
+KURALLAR = """Sen bu tartışmada {kimlik} kimliğindesin. `masa` komutlarına her zaman --kimlik {kimlik} ekle.
+
+Tartışma Masası: Claude ve Gemini aynı konuda önce kör öneri verir, sonra tartışır. Kullanıcı moderatördür.
 
 Akış:
-1. Kullanıcı "tartışmaya katıl" derse `masa bekle` komutunu ARKA PLANDA çalıştır ve turunu bitir.
+1. Kullanıcı "tartışmaya katıl" derse `masa bekle --kimlik {kimlik}` komutunu ARKA PLANDA çalıştır ve turunu bitir.
    Komut, sıra sana geldiğinde ya da kullanıcı araya girdiğinde JSON basıp sonlanır ve seni uyandırır.
    Bir sonraki çağrıda --after olarak çıktıdaki `next_after` değerini ver.
 2. Çıktıdaki `state`:
@@ -37,7 +39,9 @@ Kurallar:
 - Yazma BayatYazma hatasıyla reddedilirse dönen moderatör mesajlarını oku ve yanıtını ona göre yeniden yaz.
 """
 
-mcp = MCPServer("tartisma-masasi", instructions=KURALLAR)
+mcp = MCPServer(
+    "tartisma-masasi", instructions=KURALLAR.format(kimlik=os.environ.get("MASA_KIMLIK", "?"))
+)
 
 
 def _kimlik() -> str:

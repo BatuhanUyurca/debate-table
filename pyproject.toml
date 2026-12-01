@@ -3,7 +3,7 @@ name = "tartisma-masasi"
 version = "0.1.0"
 description = "Claude ve Gemini'nin kör öneri verip tartıştığı masa"
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.2.0"]
+dependencies = ["mcp>=2.3"]
 
 [project.scripts]
 masa = "masa.cli:main"

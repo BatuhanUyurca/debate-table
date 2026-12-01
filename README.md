@@ -18,8 +18,11 @@ Antigravity'de `command(masa bekle*)` ve `command(masa gecmis*)` izinlerini ekle
 
 ## Kullanım
 
+En kolayı: `masa ui` (tarayıcıda moderatör arayüzü açılır; tartışma açma, araya girme, duraklatma).
+Aynı işler terminalden de yapılabilir:
+
 ```
-masa ac "konu"                 # tartışma aç
+masa ac "konu" [--adim]        # tartışma aç (--adim: her turdan sonra duraklat)
 masa araya soru "neden?"       # ikisi de yanıtlar
 masa araya itiraz "yanlış" --reply-to 12
 masa araya kisit "bütçe 0 TL"

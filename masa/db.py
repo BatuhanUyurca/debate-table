@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS debates (
     topic TEXT NOT NULL,
     status TEXT NOT NULL,            -- blind | debating | final_proposed | closed | unresolved
     paused INTEGER NOT NULL DEFAULT 0,
+    step_mode INTEGER NOT NULL DEFAULT 0,  -- 1: her tur sonunda duraklar, kullanıcı devam ettirir
     max_rounds INTEGER NOT NULL,
     created_at TEXT NOT NULL
 );
@@ -95,6 +96,9 @@ def _baglan(yol: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SEMA)
+    sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
+    if "step_mode" not in sutunlar:  # ilk sürümle açılmış veritabanı
+        conn.execute("ALTER TABLE debates ADD COLUMN step_mode INTEGER NOT NULL DEFAULT 0")
     return conn
 
 
@@ -417,7 +421,9 @@ def oneri_gonder(debate_id, ajan, last_seen_id, alanlar: dict[str, Any], *, yol=
     with _ajan_yazmasi(debate_id, ajan, last_seen_id, "submit_proposal", yol) as (conn, t, mesajlar):
         mid = _ekle(conn, debate_id, ajan, "proposal", govde)
         if sum(1 for m in mesajlar if m["kind"] == "proposal") + 1 == len(AJANLAR):
-            conn.execute("UPDATE debates SET status = 'debating' WHERE id = ?", (debate_id,))
+            conn.execute(
+                "UPDATE debates SET status = 'debating', paused = step_mode WHERE id = ?", (debate_id,)
+            )
     return mid
 
 
@@ -437,7 +443,11 @@ def arguman_gonder(
     with _ajan_yazmasi(debate_id, ajan, last_seen_id, "post_argument", yol) as (conn, t, mesajlar):
         if reply_to is not None and reply_to not in {m["id"] for m in mesajlar}:
             raise MasaHatasi(f"reply_to geçersiz: {reply_to}")
-        return _ekle(conn, debate_id, ajan, "argument", govde, reply_to)
+        mid = _ekle(conn, debate_id, ajan, "argument", govde, reply_to)
+        konusmalar = 1 + sum(1 for m in mesajlar if m["kind"] in ("argument", "final"))
+        if konusmalar % 2 == 0:  # tur bitti
+            conn.execute("UPDATE debates SET paused = step_mode WHERE id = ?", (debate_id,))
+        return mid
 
 
 def final_oner(debate_id, ajan, last_seen_id, content, *, yol=None) -> int:
@@ -494,7 +504,7 @@ def moderatore_yanit(debate_id, ajan, last_seen_id, reply_to: int, content, *, y
 # --- Kullanıcı (moderatör) işlemleri: UI ve CLI kullanır, MCP'ye açılmaz ----------------
 
 
-def tartisma_ac(topic: str, max_rounds: int = VARSAYILAN_TUR, *, yol=None) -> int:
+def tartisma_ac(topic: str, max_rounds: int = VARSAYILAN_TUR, step_mode: bool = False, *, yol=None) -> int:
     if not isinstance(max_rounds, int) or not 2 <= max_rounds <= 10:
         raise MasaHatasi("max_rounds 2 ile 10 arasında olmalı.")
     with _yaz(yol) as conn:
@@ -504,8 +514,8 @@ def tartisma_ac(topic: str, max_rounds: int = VARSAYILAN_TUR, *, yol=None) -> in
         if aktif:
             raise MasaHatasi(f"Zaten aktif bir tartışma var: {aktif['id']}")
         cur = conn.execute(
-            "INSERT INTO debates(topic, status, max_rounds, created_at) VALUES (?, 'blind', ?, ?)",
-            (_metin(topic, "topic"), max_rounds, _simdi()),
+            "INSERT INTO debates(topic, status, max_rounds, step_mode, created_at) VALUES (?, 'blind', ?, ?, ?)",
+            (_metin(topic, "topic"), max_rounds, int(step_mode), _simdi()),
         )
         return cur.lastrowid or 0
 
@@ -538,3 +548,29 @@ def kapat(debate_id: int, *, yol=None) -> None:
     with _yaz(yol) as conn:
         _tartisma(conn, debate_id)
         conn.execute("UPDATE debates SET status = 'unresolved' WHERE id = ?", (debate_id,))
+
+
+# --- Kullanıcı görünümü (UI) ------------------------------------------------------
+
+
+def tartismalar(*, yol=None) -> list[dict[str, Any]]:
+    with _oku(yol) as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, topic, status, paused, created_at FROM debates ORDER BY id DESC LIMIT 50"
+        )]
+
+
+def kullanici_gorunumu(debate_id: int, *, yol=None) -> dict[str, Any]:
+    """Moderatör her şeyi görür, kör turdaki öneriler dahil."""
+    with _oku(yol) as conn:
+        t = _tartisma(conn, debate_id)
+        mesajlar = _mesajlar(conn, debate_id)
+        presence = {r["agent"]: r["heartbeat_at"] for r in conn.execute(
+            "SELECT agent, heartbeat_at FROM presence WHERE debate_id = ?", (debate_id,)
+        )}
+    return {
+        **t,
+        "messages": [_disari(m) for m in mesajlar],
+        "agents": {a: {**sira(t, mesajlar, a), "heartbeat_at": presence.get(a)} for a in AJANLAR},
+        "pending": bekleyen_yanitlar(mesajlar),
+    }

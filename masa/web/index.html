@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tartışma Masası</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="ust">
+    <h1 data-t="title">Tartışma Masası</h1>
+    <select id="secici" aria-label="Tartışma"></select>
+    <button id="yeniAc" type="button" data-t="new">Yeni tartışma</button>
+    <button id="dil" type="button" aria-label="Dil / Language">EN</button>
+  </header>
+
+  <form id="yeniForm" class="kart" hidden>
+    <label><span data-t="topic">Konu</span>
+      <textarea id="konu" rows="3" required></textarea></label>
+    <div class="satir">
+      <label><span data-t="rounds">Tur sayısı</span>
+        <input id="tur" type="number" min="2" max="10" value="4"></label>
+      <label class="kutu"><input id="adim" type="checkbox"> <span data-t="step">Her turdan sonra beni bekle</span></label>
+      <button type="submit" class="ana" data-t="start">Başlat</button>
+    </div>
+  </form>
+
+  <main id="ana">
+    <p id="bos" class="soluk" data-t="empty">Henüz tartışma yok. "Yeni tartışma" ile başlayın.</p>
+    <section id="tartisma" hidden>
+      <div class="kart baslik">
+        <h2 id="baslikKonu"></h2>
+        <div class="satir">
+          <span id="durumRozet" class="rozet"></span>
+          <span id="turBilgi" class="soluk"></span>
+          <span class="bosluk"></span>
+          <button id="duraklat" type="button" data-t="pause">Duraklat</button>
+          <button id="devam" type="button" class="ana" data-t="resume">Devam et</button>
+          <button id="kapat" type="button" class="tehlike" data-t="close">Kapat</button>
+        </div>
+        <div id="ajanlar" class="ajanlar"></div>
+        <ul id="kisitlar" class="kisitlar"></ul>
+      </div>
+
+      <h3 data-t="proposals">Kör öneriler</h3>
+      <div id="karsilastirma" class="karsilastirma"></div>
+
+      <h3 data-t="timeline">Tartışma</h3>
+      <ol id="akis" class="akis"></ol>
+    </section>
+  </main>
+
+  <form id="moderator" class="moderator" hidden>
+    <div class="satir">
+      <div class="secim" role="radiogroup">
+        <label><input type="radio" name="tur" value="question" checked> <span data-t="question">Soru</span></label>
+        <label><input type="radio" name="tur" value="objection"> <span data-t="objection">İtiraz</span></label>
+        <label><input type="radio" name="tur" value="constraint"> <span data-t="constraint">Kısıt</span></label>
+      </div>
+      <span id="hedef" class="hedef" hidden></span>
+    </div>
+    <div class="satir">
+      <textarea id="mesaj" rows="2" required></textarea>
+      <button type="submit" class="ana" data-t="send">Gönder</button>
+    </div>
+    <p id="hata" class="hata" role="alert"></p>
+  </form>
+</body>
+</html>

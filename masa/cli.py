@@ -1,7 +1,7 @@
 """`masa` komutu.
 
 Ajanlar için:   masa bekle [id] [--after N]   masa gecmis [id]
-Kullanıcı için: masa ac "konu" | masa araya [id] soru|itiraz|kisit "metin" [--reply-to N]
+Kullanıcı için: masa ui | masa ac "konu" | masa araya [id] soru|itiraz|kisit "metin" [--reply-to N]
                 masa duraklat|devam|kapat [id] | masa aktif
 
 `masa bekle` arka planda çalıştırılmak içindir: sıra gelince ya da moderatör yazınca JSON basıp
@@ -78,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     a = alt.add_parser("ac", help="Yeni tartışma aç")
     a.add_argument("konu")
     a.add_argument("--tur", type=int, default=db.VARSAYILAN_TUR)
+    a.add_argument("--adim", action="store_true", help="Her turdan sonra duraklat")
 
     r = alt.add_parser("araya", help="Moderatör olarak araya gir")
     r.add_argument("id", type=int, nargs="?")
@@ -88,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     for ad in ("duraklat", "devam", "kapat"):
         alt.add_parser(ad).add_argument("id", type=int, nargs="?")
     alt.add_parser("aktif")
+    u = alt.add_parser("ui", help="Moderatör arayüzünü tarayıcıda aç")
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--acma", action="store_true", help="Tarayıcıyı otomatik açma")
 
     x = p.parse_args(argv)
     try:
@@ -96,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         elif x.komut == "gecmis":
             _yazdir(db.gecmis(_id(x.id), _kimlik(x.kimlik)))
         elif x.komut == "ac":
-            _yazdir({"debate_id": db.tartisma_ac(x.konu, x.tur)})
+            _yazdir({"debate_id": db.tartisma_ac(x.konu, x.tur, x.adim)})
         elif x.komut == "araya":
             _yazdir({"message_id": db.moderator_yaz(_id(x.id), MODERATOR_TURU[x.tur], x.metin, x.reply_to)})
         elif x.komut in ("duraklat", "devam"):
@@ -107,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
             _yazdir({"ok": True})
         elif x.komut == "aktif":
             _yazdir(db.aktif_tartisma())
+        elif x.komut == "ui":
+            from . import ui
+
+            ui.calistir(x.port, not x.acma)
     except db.MasaHatasi as e:
         _yazdir({"error": str(e)})
         return 1

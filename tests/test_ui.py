@@ -13,7 +13,7 @@ ONERI = {"proposal": "p", "assumptions": "a", "risks": "r", "falsification": "f"
 
 @pytest.fixture
 def adres(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASA_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
     sunucu = ThreadingHTTPServer(("127.0.0.1", 0), ui.Isleyici)
     ui.Isleyici.port = sunucu.server_address[1]
     threading.Thread(target=sunucu.serve_forever, daemon=True).start()

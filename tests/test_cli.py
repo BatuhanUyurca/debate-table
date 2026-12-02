@@ -8,7 +8,7 @@ ONERI = {"proposal": "p", "assumptions": "a", "risks": "r", "falsification": "f"
 
 
 def test_bekle_moderator_yazinca_uyanir_ve_zaman_asiminda_cikar(tmp_path, monkeypatch):
-    monkeypatch.setenv("MASA_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
     did = db.tartisma_ac("konu")
     db.oneri_gonder(did, "claude", 0, ONERI)
 
@@ -23,8 +23,17 @@ def test_bekle_moderator_yazinca_uyanir_ve_zaman_asiminda_cikar(tmp_path, monkey
 
 
 def test_cli_ac_ve_araya(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MASA_DB", str(tmp_path / "m.db"))
-    assert cli.main(["ac", "konu"]) == 0
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    assert cli.main(["open", "konu"]) == 0
     did = json.loads(capsys.readouterr().out)["debate_id"]
-    assert cli.main(["araya", str(did), "soru", "neden?"]) == 0
-    assert cli.main(["araya", str(did), "itiraz", "yanlış"]) == 1  # itiraz reply_to ister
+    assert cli.main(["intervene", str(did), "question", "neden?"]) == 0
+    assert cli.main(["intervene", str(did), "objection", "yanlış"]) == 1  # itiraz reply_to ister
+
+
+def test_birden_fazla_aktif_tartisma_id_ister(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    assert cli.main(["open", "a"]) == 0 and cli.main(["open", "b"]) == 0
+    capsys.readouterr()
+    assert cli.main(["intervene", "question", "x"]) == 1
+    assert "Several active debates" in capsys.readouterr().out
+    assert cli.main(["intervene", "1", "question", "x"]) == 0

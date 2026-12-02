@@ -23,7 +23,7 @@ TUTUMLAR = ("katiliyorum", "kismen", "karsiyim")
 MODERATOR_TURLERI = ("question", "objection", "constraint")
 AJAN_MESAJ_TURLERI = ("proposal", "argument", "final", "final_response", "moderator_reply")
 
-# Her `masa bekle` çıktısında o turun kuralı tekrar verilir (context sıkışmasına karşı).
+# Her `debate wait` çıktısında o turun kuralı tekrar verilir (context sıkışmasına karşı).
 SABLONLAR = {
     "submit_proposal": "Kör 1. tur: karşı tarafı görmeden öner. Alanlar: proposal, assumptions, risks, "
     "falsification (şu olursa yanılmış olurum).",
@@ -54,7 +54,7 @@ def _simdi() -> str:
 
 
 def db_yolu() -> Path:
-    yol = os.environ.get("MASA_DB")
+    yol = os.environ.get("DEBATE_DB")
     return Path(yol) if yol else Path.home() / ".tartisma-masasi" / "masa.db"
 
 
@@ -267,7 +267,7 @@ def sira(tartisma: dict[str, Any], mesajlar: list[dict[str, Any]], ajan: str) ->
     return {"action": "post_argument", "round": tur, "can_finalize": tur > 2}
 
 
-# --- Okuma: masa bekle / masa gecmis ------------------------------------------------
+# --- Okuma: debate wait / debate history ------------------------------------------------
 
 
 def _gorunur(tartisma: dict[str, Any], m: dict[str, Any], ajan: str) -> bool:
@@ -289,7 +289,7 @@ def _disari(m: dict[str, Any]) -> dict[str, Any]:
 
 
 def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | None = None) -> dict[str, Any]:
-    """Ajanın şu anki görünümü. `ready` True ise `masa bekle` sonlanır.
+    """Ajanın şu anki görünümü. `ready` True ise `debate wait` sonlanır.
 
     `after` verilmezse sunucunun dayanıklı cursor'ı (son yazmada görülen id) kullanılır;
     çökme sonrası kurtarma böyle çalışır.
@@ -376,12 +376,11 @@ def nabiz(debate_id: int, ajan: str, *, yol: Path | None = None) -> None:
         )
 
 
-def aktif_tartisma(*, yol: Path | None = None) -> dict[str, Any] | None:
+def aktif_tartismalar(*, yol: Path | None = None) -> list[dict[str, Any]]:
     with _oku(yol) as conn:
-        row = conn.execute(
-            "SELECT * FROM debates WHERE status NOT IN ('closed','unresolved') ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-    return dict(row) if row else None
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM debates WHERE status NOT IN ('closed','unresolved') ORDER BY id DESC"
+        )]
 
 
 # --- Ajan yazma işlemleri ----------------------------------------------------------
@@ -392,7 +391,7 @@ def _ajan_yazmasi(debate_id: int, ajan: str, last_seen_id: int, beklenen: str, y
     """Ortak kontroller: sıra, CAS, cursor. Gövdeyi çağıran ekler."""
     ajan = _ajan(ajan)
     if not isinstance(last_seen_id, int) or last_seen_id < 0:
-        raise MasaHatasi("last_seen_id, `masa bekle` çıktısındaki next_after değeri olmalı.")
+        raise MasaHatasi("last_seen_id, `debate wait` çıktısındaki next_after değeri olmalı.")
     with _yaz(yol) as conn:
         t = _tartisma(conn, debate_id)
         mesajlar = _mesajlar(conn, debate_id)
@@ -508,11 +507,6 @@ def tartisma_ac(topic: str, max_rounds: int = VARSAYILAN_TUR, step_mode: bool = 
     if not isinstance(max_rounds, int) or not 2 <= max_rounds <= 10:
         raise MasaHatasi("max_rounds 2 ile 10 arasında olmalı.")
     with _yaz(yol) as conn:
-        aktif = conn.execute(
-            "SELECT id FROM debates WHERE status NOT IN ('closed','unresolved') LIMIT 1"
-        ).fetchone()
-        if aktif:
-            raise MasaHatasi(f"Zaten aktif bir tartışma var: {aktif['id']}")
         cur = conn.execute(
             "INSERT INTO debates(topic, status, max_rounds, step_mode, created_at) VALUES (?, 'blind', ?, ?, ?)",
             (_metin(topic, "topic"), max_rounds, int(step_mode), _simdi()),
@@ -548,6 +542,15 @@ def kapat(debate_id: int, *, yol=None) -> None:
     with _yaz(yol) as conn:
         _tartisma(conn, debate_id)
         conn.execute("UPDATE debates SET status = 'unresolved' WHERE id = ?", (debate_id,))
+
+
+def sil(debate_id: int, *, yol=None) -> None:
+    """Bitmiş tartışmayı mesajlarıyla birlikte kalıcı olarak siler."""
+    with _yaz(yol) as conn:
+        if _tartisma(conn, debate_id)["status"] not in ("closed", "unresolved"):
+            raise MasaHatasi("Active debate: close it before deleting.")
+        for tablo in ("messages", "presence", "debates"):
+            conn.execute(f"DELETE FROM {tablo} WHERE {'id' if tablo == 'debates' else 'debate_id'} = ?", (debate_id,))
 
 
 # --- Kullanıcı görünümü (UI) ------------------------------------------------------

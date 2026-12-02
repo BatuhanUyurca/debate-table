@@ -132,6 +132,18 @@ def test_soruya_ikisi_de_yanit_vermeli(yol):
     assert _bekle(yol, did, "claude")["action"] == "post_argument"
 
 
+def test_sil_yalnizca_bitmis_tartismayi_siler(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.sil(did, yol=yol)
+    db.kapat(did, yol=yol)
+    db.sil(did, yol=yol)
+    assert db.tartismalar(yol=yol) == []
+    with pytest.raises(db.MasaHatasi):
+        db.kullanici_gorunumu(did, yol=yol)
+
+
 def test_kaynak_dogrulamasi(yol):
     did = db.tartisma_ac("konu", yol=yol)
     with pytest.raises(db.MasaHatasi):

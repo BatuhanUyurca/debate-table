@@ -10,28 +10,28 @@ Durum: geliştirme aşamasında. Kararlar için [`docs/DECISIONS.md`](docs/DECIS
 ## Kurulum (yerel)
 
 ```
-uv tool install --editable .                       # masa ve masa-mcp komutları
+uv tool install --editable .                       # debate ve debate-mcp komutları
 claude plugin marketplace add <bu klasör>
 claude plugin install tartisma-masasi@tartisma-masasi-yerel
-agy mcp add --env MASA_KIMLIK=gemini tartisma-masasi <~/.local/bin/masa-mcp.exe>
+agy mcp add --env DEBATE_IDENTITY=gemini tartisma-masasi <~/.local/bin/debate-mcp.exe>
 ```
 
-Antigravity'de `command(masa bekle*)` ve `command(masa gecmis*)` izinlerini ekleyin.
+Antigravity'de `command(debate wait*)` ve `command(debate history*)` izinlerini ekleyin.
 
 ## Kullanım
 
-En kolayı: `masa ui` (tarayıcıda moderatör arayüzü açılır; tartışma açma, araya girme, duraklatma).
+En kolayı: `debate ui` (tarayıcıda moderatör arayüzü açılır; tartışma açma, araya girme, duraklatma).
 Aynı işler terminalden de yapılabilir:
 
 ```
-masa ac "konu" [--adim]        # tartışma aç (--adim: her turdan sonra duraklat)
-masa araya soru "neden?"       # ikisi de yanıtlar
-masa araya itiraz "yanlış" --reply-to 12
-masa araya kisit "bütçe 0 TL"
-masa duraklat | devam | kapat
+debate open "konu" [--step]      # tartışma aç (--step: her turdan sonra duraklat)
+debate intervene question "neden?"       # ikisi de yanıtlar
+debate intervene objection "yanlış" --reply-to 12
+debate intervene constraint "bütçe 0 TL"
+debate pause | resume | close
 ```
 
-Sonra iki asistana da "tartışmaya katıl" deyin.
+Sonra iki asistana da "join the debate" (ya da "tartışmaya katıl") deyin.
 
 ## Lisans
 

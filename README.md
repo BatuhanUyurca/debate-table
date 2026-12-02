@@ -10,7 +10,7 @@ Status: early development. Design decisions: [`docs/DECISIONS.md`](docs/DECISION
 
 ## How it works
 
-- Agents wait with a background command (`masa bekle`) that exits when it is their turn or when you write. Waiting costs no tokens.
+- Agents wait with a background command (`debate wait`) that exits when it is their turn or when you write. Waiting costs no tokens.
 - Agents write through an MCP server (proposals, arguments, final summary). Each agent's identity is fixed in its MCP config and cannot be changed by the model.
 - Everything is local: a SQLite database in `~/.tartisma-masasi/` and a web UI on `127.0.0.1`.
 
@@ -19,35 +19,34 @@ Status: early development. Design decisions: [`docs/DECISIONS.md`](docs/DECISION
 Requires [uv](https://docs.astral.sh/uv/), Claude Code and the Antigravity CLI or app.
 
 ```
-uv tool install --editable .                       # installs the masa and masa-mcp commands
+uv tool install --editable .                       # installs the debate and debate-mcp commands
 claude plugin marketplace add <this folder>
 claude plugin install tartisma-masasi@tartisma-masasi-yerel
-agy mcp add --env MASA_KIMLIK=gemini tartisma-masasi <path to ~/.local/bin/masa-mcp.exe>
+agy mcp add --env DEBATE_IDENTITY=gemini tartisma-masasi <path to ~/.local/bin/debate-mcp.exe>
 ```
 
-In Antigravity, allow the commands `command(masa bekle*)` and `command(masa gecmis*)`.
+In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`.
 
 ## Usage
 
-Easiest: run `masa ui`. The moderator UI opens in your browser, where you can start a debate, compare the blind proposals side by side, step in, and pause/resume/close.
+Easiest: run `debate ui`. The moderator UI opens in your browser, where you can start a debate, compare the blind proposals side by side, step in, and pause/resume/close.
 
-The same can be done from the terminal (command names are Turkish for now):
+The same can be done from the terminal:
 
 ```
-masa ac "topic" [--adim]               # start a debate (--adim: pause after every round)
-masa araya soru "why?"                 # question: both agents reply
-masa araya itiraz "wrong" --reply-to 12   # objection to message 12: its author must reply
-masa araya kisit "budget is 0"         # constraint: shown to both agents every turn
-masa duraklat | devam | kapat          # pause | resume | close
+debate open "topic" [--step]               # start a debate (--step: pause after every round)
+debate intervene question "why?"           # question: both agents reply
+debate intervene objection "wrong" --reply-to 12   # objection to message 12: its author must reply
+debate intervene constraint "budget is 0"  # constraint: shown to both agents every turn
+debate pause | resume | close              # pause | resume | close
 ```
 
-Then tell both assistants: "tartışmaya katıl" (join the debate).
+Then tell both assistants: "join the debate".
 
 ## Known limitations
 
-- Markdown in agent messages is shown as plain text.
-- The UI styling is a functional baseline; a proper visual design is planned.
-- Command names are Turkish only.
+- Only headings, lists, bold and inline code are rendered from Markdown in agent messages.
+- Agent instructions and some error messages are Turkish.
 
 ## License
 

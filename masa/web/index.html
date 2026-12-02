@@ -14,6 +14,7 @@
     <button id="yeniAc" type="button" data-t="new">Yeni tartışma</button>
     <button id="dil" type="button" aria-label="Dil / Language">EN</button>
   </header>
+  <p id="baglanti" class="baglanti" role="status" hidden></p>
 
   <form id="yeniForm" class="kart" hidden>
     <label><span data-t="topic">Konu</span>
@@ -38,10 +39,24 @@
           <button id="duraklat" type="button" data-t="pause">Duraklat</button>
           <button id="devam" type="button" class="ana" data-t="resume">Devam et</button>
           <button id="kapat" type="button" class="tehlike" data-t="close">Kapat</button>
+          <button id="indirKarar" type="button" data-t="dlFinal">Kararı indir</button>
+          <button id="indirTum" type="button" data-t="dlAll">Tümünü indir</button>
+          <button id="sil" type="button" class="tehlike" data-t="delete">Sil</button>
         </div>
         <div id="ajanlar" class="ajanlar"></div>
+        <p id="katil" class="soluk" hidden></p>
         <ul id="kisitlar" class="kisitlar"></ul>
       </div>
+
+      <section id="sonucBolum" hidden>
+        <h3 data-t="result">Final özeti</h3>
+        <ol id="sonuc" class="akis"></ol>
+      </section>
+
+      <section id="durusBolum" hidden>
+        <h3 data-t="standing">Son duruş</h3>
+        <div id="durus" class="durus"></div>
+      </section>
 
       <h3 data-t="proposals">Kör öneriler</h3>
       <div id="karsilastirma" class="karsilastirma"></div>
@@ -55,13 +70,15 @@
     <div class="satir">
       <div class="secim" role="radiogroup">
         <label><input type="radio" name="tur" value="question" checked> <span data-t="question">Soru</span></label>
-        <label><input type="radio" name="tur" value="objection"> <span data-t="objection">İtiraz</span></label>
         <label><input type="radio" name="tur" value="constraint"> <span data-t="constraint">Kısıt</span></label>
       </div>
       <span id="hedef" class="hedef" hidden></span>
     </div>
     <div class="satir">
-      <textarea id="mesaj" rows="2" required></textarea>
+      <div class="yazi-alani">
+        <textarea id="mesaj" rows="2" required></textarea>
+        <span id="tutamac" class="tutamac" aria-hidden="true"></span>
+      </div>
       <button type="submit" class="ana" data-t="send">Gönder</button>
     </div>
     <p id="hata" class="hata" role="alert"></p>

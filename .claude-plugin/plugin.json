@@ -1,16 +1,16 @@
 {
   "name": "tartisma-masasi",
-  "version": "0.1.0",
-  "description": "Claude ve Gemini'nin aynı konuda kör öneri verip tartıştığı, kullanıcının moderatör olduğu masa.",
+  "version": "0.2.0",
+  "description": "Debate table where Claude and Gemini submit blind proposals and debate in turns, moderated by the user.",
   "author": {
     "name": "BatuhanUyurca"
   },
   "license": "MIT",
   "mcpServers": {
     "tartisma-masasi": {
-      "command": "masa-mcp",
+      "command": "debate-mcp",
       "env": {
-        "MASA_KIMLIK": "claude"
+        "DEBATE_IDENTITY": "claude"
       }
     }
   }

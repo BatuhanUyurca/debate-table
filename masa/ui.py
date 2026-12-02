@@ -1,4 +1,4 @@
-"""`masa ui`: yalnızca bu bilgisayardan erişilen moderatör arayüzü.
+"""`debate ui`: yalnızca bu bilgisayardan erişilen moderatör arayüzü.
 
 Güvenlik: yalnızca 127.0.0.1'e bağlanır. Host başlığı kontrolü DNS rebinding'i engeller.
 POST yalnızca application/json kabul eder; CORS başlığı gönderilmediği için başka sitelerin
@@ -81,7 +81,7 @@ class Isleyici(BaseHTTPRequestHandler):
                     bool(veri.get("step_mode")),
                 )
                 return self._json(200, {"id": did})
-            m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close)", yol)
+            m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close|delete)", yol)
             if not m:
                 return self._json(404, {"error": "yok"})
             did, eylem = int(m[1]), m[2]
@@ -93,6 +93,8 @@ class Isleyici(BaseHTTPRequestHandler):
                 return self._json(200, {"id": mid})
             if eylem in ("pause", "resume"):
                 db.duraklat(did, eylem == "pause")
+            elif eylem == "delete":
+                db.sil(did)
             else:
                 db.kapat(did)
             self._json(200, {"ok": True})
@@ -104,10 +106,12 @@ def calistir(port: int = 8765, ac: bool = True) -> None:
     Isleyici.port = port
     sunucu = ThreadingHTTPServer(("127.0.0.1", port), Isleyici)
     adres = f"http://127.0.0.1:{port}/"
-    print(f"Tartışma Masası: {adres}  (kapatmak için Ctrl+C)", flush=True)
+    print(f"Debate Table: {adres}  (Ctrl+C to stop)", flush=True)
     if ac:
         webbrowser.open(adres)
     try:
         sunucu.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("Stopped. Run `debate ui` to start it again.", flush=True)
+    finally:
+        sunucu.server_close()

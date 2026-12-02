@@ -43,7 +43,7 @@ Kurallar:
 """
 
 mcp = MCPServer(
-    "tartisma-masasi", instructions=KURALLAR.format(kimlik=os.environ.get("DEBATE_IDENTITY", "?"))
+    "debate-table", instructions=KURALLAR.format(kimlik=os.environ.get("DEBATE_IDENTITY", "?"))
 )
 
 

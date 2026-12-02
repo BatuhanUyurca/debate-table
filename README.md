@@ -21,8 +21,8 @@ Requires [uv](https://docs.astral.sh/uv/), Claude Code and the Antigravity CLI o
 ```
 uv tool install --editable .                       # installs the debate and debate-mcp commands
 claude plugin marketplace add <this folder>
-claude plugin install tartisma-masasi@tartisma-masasi-yerel
-agy mcp add --env DEBATE_IDENTITY=gemini tartisma-masasi <path to ~/.local/bin/debate-mcp.exe>
+claude plugin install debate-table@debate-table-local
+agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to ~/.local/bin/debate-mcp.exe>
 ```
 
 In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`.

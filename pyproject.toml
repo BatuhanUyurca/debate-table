@@ -1,5 +1,5 @@
 [project]
-name = "tartisma-masasi"
+name = "debate-table"
 version = "0.2.0"
 description = "Blind-proposal debate table for Claude and Gemini, moderated by the user"
 license = "MIT"

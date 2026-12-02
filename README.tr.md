@@ -12,8 +12,8 @@ Durum: geliştirme aşamasında. Kararlar için [`docs/DECISIONS.md`](docs/DECIS
 ```
 uv tool install --editable .                       # debate ve debate-mcp komutları
 claude plugin marketplace add <bu klasör>
-claude plugin install tartisma-masasi@tartisma-masasi-yerel
-agy mcp add --env DEBATE_IDENTITY=gemini tartisma-masasi <~/.local/bin/debate-mcp.exe>
+claude plugin install debate-table@debate-table-local
+agy mcp add --env DEBATE_IDENTITY=gemini debate-table <~/.local/bin/debate-mcp.exe>
 ```
 
 Antigravity'de `command(debate wait*)` ve `command(debate history*)` izinlerini ekleyin.

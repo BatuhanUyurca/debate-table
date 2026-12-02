@@ -1,5 +1,5 @@
 {
-  "name": "tartisma-masasi",
+  "name": "debate-table",
   "version": "0.2.0",
   "description": "Debate table where Claude and Gemini submit blind proposals and debate in turns, moderated by the user.",
   "author": {
@@ -7,7 +7,7 @@
   },
   "license": "MIT",
   "mcpServers": {
-    "tartisma-masasi": {
+    "debate-table": {
       "command": "debate-mcp",
       "env": {
         "DEBATE_IDENTITY": "claude"

@@ -1,9 +1,9 @@
 {
-  "name": "tartisma-masasi-yerel",
+  "name": "debate-table-local",
   "owner": { "name": "BatuhanUyurca" },
   "plugins": [
     {
-      "name": "tartisma-masasi",
+      "name": "debate-table",
       "source": "./",
       "description": "Blind-proposal debate table for Claude and Gemini, moderated by the user."
     }

@@ -79,6 +79,44 @@ def test_red_son_turda_uzlasmazlikla_biter(yol):
     assert sonuc == "unresolved"
 
 
+def _konus(yol, did, ajan):
+    db.arguman_gonder(did, ajan, _bekle(yol, did, ajan)["next_after"], "x", "kismen", yol=yol)
+
+
+def _reddet(yol, did, ajan):
+    return db.final_yanitla(did, ajan, _bekle(yol, did, ajan)["next_after"], False, "hayır", yol=yol)
+
+
+def test_erken_final_reddi_kalan_turu_yemez_ikinci_konusan(yol):
+    # 4 tur, claude ilk konuşan. Gemini 3. turda final önerir: 4. tur yine oynanmalı.
+    did = db.tartisma_ac("konu", max_rounds=4, yol=yol)
+    _kor_tur(yol, did)
+    for ajan in ("claude", "gemini", "claude"):
+        _konus(yol, did, ajan)
+    db.final_oner(did, "gemini", _bekle(yol, did, "gemini")["next_after"], "özet", yol=yol)
+    assert _reddet(yol, did, "claude") == "debating"
+    c = _bekle(yol, did, "claude")
+    assert (c["action"], c["round"]) == ("post_argument", 4)
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+    assert _bekle(yol, did, "claude")["action"] == "propose_final"
+
+
+def test_son_turda_final_reddi_ikinci_konusanin_sirasini_yemez(yol):
+    # 4 tur, claude 4. turda final önerir: gemini'nin 4. tur konuşması kalmalı.
+    did = db.tartisma_ac("konu", max_rounds=4, yol=yol)
+    _kor_tur(yol, did)
+    for ajan in ("claude", "gemini", "claude", "gemini"):
+        _konus(yol, did, ajan)
+    db.final_oner(did, "claude", _bekle(yol, did, "claude")["next_after"], "özet", yol=yol)
+    assert _reddet(yol, did, "gemini") == "debating"
+    g = _bekle(yol, did, "gemini")
+    assert (g["action"], g["round"]) == ("post_argument", 4)
+    _konus(yol, did, "gemini")
+    db.final_oner(did, "claude", _bekle(yol, did, "claude")["next_after"], "özet 2", yol=yol)
+    assert _reddet(yol, did, "gemini") == "unresolved"
+
+
 def test_cas_bayat_yazmayi_reddeder(yol):
     did = db.tartisma_ac("konu", yol=yol)
     _kor_tur(yol, did)
@@ -142,6 +180,24 @@ def test_sil_yalnizca_bitmis_tartismayi_siler(yol):
     assert db.tartismalar(yol=yol) == []
     with pytest.raises(db.MasaHatasi):
         db.kullanici_gorunumu(did, yol=yol)
+
+
+def test_silinince_numara_sayaci_geri_iner(yol):
+    ids = [db.tartisma_ac(f"konu {i}", yol=yol) for i in range(3)]
+    assert ids == [1, 2, 3]
+    for did in ids:
+        db.kapat(did, yol=yol)
+    db.sil(2, yol=yol)
+    assert db.tartisma_ac("orta silindi", yol=yol) == 4  # ortadaki boşluk doldurulmaz
+    db.kapat(4, yol=yol)
+    db.sil(4, yol=yol)
+    db.sil(3, yol=yol)
+    assert db.tartisma_ac("sondan silindi", yol=yol) == 2
+    db.kapat(1, yol=yol)
+    db.kapat(2, yol=yol)
+    db.sil(1, yol=yol)
+    db.sil(2, yol=yol)
+    assert db.tartisma_ac("hepsi silindi", yol=yol) == 1
 
 
 def test_kaynak_dogrulamasi(yol):

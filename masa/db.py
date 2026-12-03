@@ -463,8 +463,9 @@ def final_yanitla(debate_id, ajan, last_seen_id, approve: bool, note: str = "", 
         _ekle(conn, debate_id, ajan, "final_response", {"approve": bool(approve), "note": note})
         if approve:
             yeni = "closed"
-        elif sira(t, mesajlar, ajan)["round"] >= t["max_rounds"]:
-            yeni = "unresolved"  # tur bitti ve uzlaşma yok: anlaşmazlık da geçerli sonuç
+        elif sira(t, mesajlar, ajan)["round"] > t["max_rounds"]:
+            # Bütün turlar oynandı ve uzlaşma yok: anlaşmazlık da geçerli sonuç. Tur kaldıysa devam.
+            yeni = "unresolved"
         else:
             yeni = "debating"
         conn.execute("UPDATE debates SET status = ? WHERE id = ?", (yeni, debate_id))
@@ -551,6 +552,10 @@ def sil(debate_id: int, *, yol=None) -> None:
             raise MasaHatasi("Active debate: close it before deleting.")
         for tablo in ("messages", "presence", "debates"):
             conn.execute(f"DELETE FROM {tablo} WHERE {'id' if tablo == 'debates' else 'debate_id'} = ?", (debate_id,))
+        # Numaralar sonsuza büyümesin: sayaç kalan en büyük numaraya iner, sondan silinenler yeniden kullanılır.
+        conn.execute(
+            "UPDATE sqlite_sequence SET seq = (SELECT COALESCE(MAX(id), 0) FROM debates) WHERE name = 'debates'"
+        )
 
 
 # --- Kullanıcı görünümü (UI) ------------------------------------------------------

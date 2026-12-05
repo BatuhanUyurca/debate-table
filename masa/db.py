@@ -541,7 +541,8 @@ def duraklat(debate_id: int, paused: bool, *, yol=None) -> None:
 
 def kapat(debate_id: int, *, yol=None) -> None:
     with _yaz(yol) as conn:
-        _tartisma(conn, debate_id)
+        if _tartisma(conn, debate_id)["status"] in ("closed", "unresolved"):
+            raise MasaHatasi("Debate already finished.")
         conn.execute("UPDATE debates SET status = 'unresolved' WHERE id = ?", (debate_id,))
 
 

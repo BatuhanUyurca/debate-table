@@ -117,6 +117,18 @@ def test_son_turda_final_reddi_ikinci_konusanin_sirasini_yemez(yol):
     assert _reddet(yol, did, "gemini") == "unresolved"
 
 
+def test_kapat_bitmis_tartismanin_sonucunu_degistirmez(yol):
+    did = db.tartisma_ac("konu", max_rounds=2, yol=yol)
+    _kor_tur(yol, did)
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+    db.final_oner(did, "claude", _bekle(yol, did, "claude")["next_after"], "özet", yol=yol)
+    db.final_yanitla(did, "gemini", _bekle(yol, did, "gemini")["next_after"], True, yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.kapat(did, yol=yol)
+    assert db.tartismalar(yol=yol)[0]["status"] == "closed"
+
+
 def test_cas_bayat_yazmayi_reddeder(yol):
     did = db.tartisma_ac("konu", yol=yol)
     _kor_tur(yol, did)
@@ -193,7 +205,6 @@ def test_silinince_numara_sayaci_geri_iner(yol):
     db.sil(4, yol=yol)
     db.sil(3, yol=yol)
     assert db.tartisma_ac("sondan silindi", yol=yol) == 2
-    db.kapat(1, yol=yol)
     db.kapat(2, yol=yol)
     db.sil(1, yol=yol)
     db.sil(2, yol=yol)

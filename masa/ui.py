@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -26,6 +28,7 @@ CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' d
 
 class Isleyici(BaseHTTPRequestHandler):
     port = 0
+    istek_geldi = threading.Event()  # açık kalmış bir sekme yeniden bağlandı mı?
 
     def log_message(self, format: str, *args: Any) -> None:  # konsolu kirletme
         pass
@@ -49,6 +52,7 @@ class Isleyici(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._host_ok():
             return self._json(403, {"error": "host"})
+        self.istek_geldi.set()
         yol = self.path.split("?")[0]
         try:
             if yol in STATIK:
@@ -69,7 +73,7 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(415, {"error": "json"})
         try:
             uzunluk = int(self.headers.get("Content-Length") or 0)
-            if uzunluk > 64_000:
+            if not 0 <= uzunluk <= 64_000:
                 return self._json(413, {"error": "büyük"})
             veri = json.loads(self.rfile.read(uzunluk) or b"{}")
             if not isinstance(veri, dict):
@@ -102,13 +106,25 @@ class Isleyici(BaseHTTPRequestHandler):
             self._json(400, {"error": str(e)})
 
 
+class Sunucu(ThreadingHTTPServer):
+    # Windows'ta SO_REUSEADDR ikinci sunucunun aynı porta bağlanmasına izin verir.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def calistir(port: int = 8765, ac: bool = True) -> None:
     Isleyici.port = port
-    sunucu = ThreadingHTTPServer(("127.0.0.1", port), Isleyici)
     adres = f"http://127.0.0.1:{port}/"
+    try:
+        sunucu = Sunucu(("127.0.0.1", port), Isleyici)
+    except OSError:
+        raise SystemExit(f"Port {port} is in use: Debate Table is probably already running at {adres}")
     print(f"Debate Table: {adres}  (Ctrl+C to stop)", flush=True)
     if ac:
-        webbrowser.open(adres)
+        # Açık kalmış sekme 2 sn'de bir yeniden dener; 3 sn içinde gelirse yeni sekme açma.
+        Isleyici.istek_geldi.clear()
+        zamanlayici = threading.Timer(3, lambda: Isleyici.istek_geldi.is_set() or webbrowser.open(adres))
+        zamanlayici.daemon = True
+        zamanlayici.start()
     try:
         sunucu.serve_forever()
     except KeyboardInterrupt:

@@ -21,7 +21,6 @@ VARSAYILAN_TUR = 4
 ONERI_ALANLARI = ("proposal", "assumptions", "risks", "falsification")
 TUTUMLAR = ("katiliyorum", "kismen", "karsiyim")
 MODERATOR_TURLERI = ("question", "objection", "constraint")
-AJAN_MESAJ_TURLERI = ("proposal", "argument", "final", "final_response", "moderator_reply")
 
 # Her `debate wait` çıktısında o turun kuralı tekrar verilir (context sıkışmasına karşı).
 SABLONLAR = {
@@ -270,9 +269,12 @@ def sira(tartisma: dict[str, Any], mesajlar: list[dict[str, Any]], ajan: str) ->
 # --- Okuma: debate wait / debate history ------------------------------------------------
 
 
+# Kör turda karşı ajanın bunları gizlidir: moderatöre yanıtı da önerisini sızdırabilir.
+KOR_GIZLI = ("proposal", "moderator_reply")
+
+
 def _gorunur(tartisma: dict[str, Any], m: dict[str, Any], ajan: str) -> bool:
-    """Kör turda karşı tarafın önerisi gizlidir."""
-    return not (tartisma["status"] == "blind" and m["kind"] == "proposal" and m["sender"] != ajan)
+    return not (tartisma["status"] == "blind" and m["kind"] in KOR_GIZLI and m["sender"] != ajan)
 
 
 def _disari(m: dict[str, Any]) -> dict[str, Any]:
@@ -310,13 +312,17 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
         m for m in mesajlar if m["id"] > after and m["sender"] != ajan and _gorunur(t, m, ajan)
     ]
     son = max([after] + [m["id"] for m in gorunen])
-    # Kör turda gizlenen karşı öneri, `after` onu çoktan geçmiş olabilir (araya moderatör mesajı
-    # girdiyse). Kör tur bitince, ajan ikinci önerinin id'sini geçmediyse karşı öneriyi ayrıca ver.
+    # Kör turda gizlenenleri `after` çoktan geçmiş olabilir (araya moderatör mesajı girdiyse).
+    # Kör tur bitince, ajan ikinci önerinin id'sini geçmediyse onları ayrıca ver.
     oneriler = [m for m in mesajlar if m["kind"] == "proposal"]
     if t["status"] != "blind" and len(oneriler) == len(AJANLAR):
         ikinci = oneriler[-1]["id"]
         if after < ikinci:
-            gorunen = [m for m in oneriler if m["sender"] != ajan and m not in gorunen] + gorunen
+            gizliydi = [
+                m for m in mesajlar
+                if m["id"] <= ikinci and m["sender"] != ajan and m["kind"] in KOR_GIZLI and m not in gorunen
+            ]
+            gorunen = gizliydi + gorunen
             son = max(son, ikinci)
 
     s = sira(t, mesajlar, ajan)
@@ -408,9 +414,10 @@ def _ajan_yazmasi(debate_id: int, ajan: str, last_seen_id: int, beklenen: str, y
             )
         yield conn, t, mesajlar
         conn.execute(
-            """INSERT INTO presence(debate_id, agent, last_seen_id) VALUES (?,?,?)
-               ON CONFLICT(debate_id, agent) DO UPDATE SET last_seen_id = MAX(last_seen_id, excluded.last_seen_id)""",
-            (debate_id, ajan, last_seen_id),
+            """INSERT INTO presence(debate_id, agent, last_seen_id, heartbeat_at) VALUES (?,?,?,?)
+               ON CONFLICT(debate_id, agent) DO UPDATE SET
+                 last_seen_id = MAX(last_seen_id, excluded.last_seen_id), heartbeat_at = excluded.heartbeat_at""",
+            (debate_id, ajan, last_seen_id, _simdi()),
         )
 
 
@@ -494,9 +501,10 @@ def moderatore_yanit(debate_id, ajan, last_seen_id, reply_to: int, content, *, y
             raise MasaHatasi("Bu moderatör mesajına zaten yanıt verdin.")
         mid = _ekle(conn, debate_id, ajan, "moderator_reply", {"content": _metin(content, "content")}, reply_to)
         conn.execute(
-            """INSERT INTO presence(debate_id, agent, last_seen_id) VALUES (?,?,?)
-               ON CONFLICT(debate_id, agent) DO UPDATE SET last_seen_id = MAX(last_seen_id, excluded.last_seen_id)""",
-            (debate_id, ajan, last_seen_id),
+            """INSERT INTO presence(debate_id, agent, last_seen_id, heartbeat_at) VALUES (?,?,?,?)
+               ON CONFLICT(debate_id, agent) DO UPDATE SET
+                 last_seen_id = MAX(last_seen_id, excluded.last_seen_id), heartbeat_at = excluded.heartbeat_at""",
+            (debate_id, ajan, last_seen_id, _simdi()),
         )
         return mid
 
@@ -565,7 +573,7 @@ def sil(debate_id: int, *, yol=None) -> None:
 def tartismalar(*, yol=None) -> list[dict[str, Any]]:
     with _oku(yol) as conn:
         return [dict(r) for r in conn.execute(
-            "SELECT id, topic, status, paused, created_at FROM debates ORDER BY id DESC LIMIT 50"
+            "SELECT id, topic, status, paused, created_at FROM debates ORDER BY id DESC"
         )]
 
 

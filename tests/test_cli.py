@@ -30,6 +30,15 @@ def test_cli_ac_ve_araya(tmp_path, monkeypatch, capsys):
     assert cli.main(["intervene", str(did), "objection", "yanlış"]) == 1  # itiraz reply_to ister
 
 
+def test_cli_delete_bitmis_tartismayi_siler(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    did = db.tartisma_ac("konu")
+    assert cli.main(["delete", str(did)]) == 1  # aktif tartışma silinmez
+    db.kapat(did)
+    assert cli.main(["delete", str(did)]) == 0
+    assert db.tartismalar() == []
+
+
 def test_birden_fazla_aktif_tartisma_id_ister(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
     assert cli.main(["open", "a"]) == 0 and cli.main(["open", "b"]) == 0

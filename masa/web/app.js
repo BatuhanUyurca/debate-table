@@ -8,7 +8,7 @@ const METIN = {
     pause: "Duraklat", resume: "Devam et", close: "Kapat", proposals: "Kör öneriler", timeline: "Tartışma",
     question: "Soru", objection: "İtiraz", constraint: "Kısıt", send: "Gönder",
     proposal: "Öneri", assumptions: "Varsayımlar", risks: "Riskler", falsification: "Şu olursa yanılırım",
-    round: "Tur", paused: "duraklatıldı", object: "İtiraz et", to: "Hedef", cancel: "vazgeç",
+    round: "Tur", paused: "duraklatıldı", object: "İtiraz et", cancel: "vazgeç",
     sourced: "kaynaklı", reasoning: "akıl yürütme", agrees: "Katıldığı", disagrees: "Katılmadığı",
     waiting: "bekliyor", offline: "bağlı değil",
     joinHint: "Ajanları bağlamak için ikisine de yaz:", serverDown: "Sunucu kapatıldı. Yeniden açmak için terminalde: debate ui", turn: "sırası", mustReply: "yanıt bekleniyor",
@@ -28,7 +28,7 @@ const METIN = {
     pause: "Pause", resume: "Resume", close: "Close", proposals: "Blind proposals", timeline: "Debate",
     question: "Question", objection: "Objection", constraint: "Constraint", send: "Send",
     proposal: "Proposal", assumptions: "Assumptions", risks: "Risks", falsification: "I'd be wrong if",
-    round: "Round", paused: "paused", object: "Object", to: "Target", cancel: "cancel",
+    round: "Round", paused: "paused", object: "Object", cancel: "cancel",
     sourced: "sourced", reasoning: "reasoning", agrees: "Agrees", disagrees: "Disagrees",
     waiting: "waiting", offline: "not connected",
     joinHint: "To connect the agents, tell both:", serverDown: "The server was stopped. To start it again, run: debate ui", turn: "turn", mustReply: "reply pending",
@@ -49,6 +49,8 @@ const AJANLAR = ["claude", "gemini"];
 let dil = "tr";
 try { dil = localStorage.getItem("masa.dil") || "tr"; } catch { /* gizli pencere */ }
 let secili = null, sonVeri = "", hedef = null, son = null;
+// Yalnızca yenilemenin koyduğu hata kendiliğinden silinir; düğme hataları kullanıcı görene kadar kalır.
+let yenilemeHatasi = false;
 const $ = (id) => document.getElementById(id);
 const t = (k) => METIN[dil][k] ?? k;
 
@@ -80,14 +82,14 @@ function dilUygula() {
 async function listeYenile() {
   const liste = await api("/api/debates");
   const s = $("secici");
-  const onceki = s.value;
   s.replaceChildren(...liste.map((d) => {
     const o = el("option", null, `#${d.id} · ${d.topic.slice(0, 60)}`);
     o.value = d.id;
     return o;
   }));
-  if (secili == null && liste.length) secili = liste[0].id;
-  s.value = secili ?? onceki;
+  // Seçili tartışma silinmişse (başka sekmeden ya da CLI'dan) en yenisine dön.
+  if (!liste.some((d) => d.id === secili)) { secili = liste[0]?.id ?? null; sonVeri = ""; hedef = null; }
+  s.value = secili ?? "";
   $("bos").hidden = liste.length > 0;
   $("tartisma").hidden = !liste.length;
 }
@@ -154,7 +156,8 @@ function durusCiz(m, ajan) {
   return kart;
 }
 
-function bagli(bilgi) { return yas(bilgi.heartbeat_at) < 45; }
+// Sırası gelen ajan yazarken nabız göndermez (bekleme komutu çalışmıyor): ona 10 dk süre tanı.
+function bagli(bilgi) { return yas(bilgi.heartbeat_at) < (bilgi.action ? 600 : 45); }
 
 function yas(zaman) { return zaman ? (Date.now() - Date.parse(zaman)) / 1000 : Infinity; }
 
@@ -290,17 +293,21 @@ async function yenile() {
   try {
     await listeYenile();
     if (secili == null) return;
-    const d = son = await api(`/api/debates/${secili}`);
+    const istenen = secili;
+    const d = await api(`/api/debates/${istenen}`);
+    if (istenen !== secili) return; // bu sırada başka tartışma seçildi: geç gelen cevabı at
+    son = d;
     // Bağlantı durumu zamanla değişir; veri aynı kalsa bile yeniden çizilmeli.
     const json = JSON.stringify([d, AJANLAR.map((a) => bagli(d.agents[a]))]);
     if (json !== sonVeri) { sonVeri = json; ciz(d); }
     $("baglanti").hidden = true;
+    if (yenilemeHatasi) { $("hata").textContent = ""; yenilemeHatasi = false; }
   } catch (e) {
     // fetch sunucuya ulaşamayınca TypeError atar (Ctrl+C ile kapatılmış); 2 sn'de bir denemeye devam eder.
     if (e instanceof TypeError) {
       $("baglanti").textContent = t("serverDown");
       $("baglanti").hidden = false;
-    } else $("hata").textContent = e.message;
+    } else { $("hata").textContent = e.message; yenilemeHatasi = true; }
   }
 }
 
@@ -328,7 +335,7 @@ $("moderator").addEventListener("submit", async (e) => {
   const tur = hedef ? "objection" : document.querySelector('input[name="tur"]:checked').value;
   $("hata").textContent = "";
   try {
-    await api(`/api/debates/${secili}/moderator`, { kind: tur, text: $("mesaj").value, reply_to: hedef?.id ?? null });
+    await api(`/api/debates/${son.id}/moderator`, { kind: tur, text: $("mesaj").value, reply_to: hedef?.id ?? null });
     $("mesaj").value = ""; hedef = null; hedefCiz();
     yenile();
   } catch (err) { $("hata").textContent = err.message; }
@@ -339,7 +346,7 @@ $("mesaj").addEventListener("keydown", (e) => {
 for (const [id, eylem] of [["duraklat", "pause"], ["devam", "resume"], ["kapat", "close"]]) {
   $(id).addEventListener("click", async () => {
     if (eylem === "close" && !confirm(t("closeAsk"))) return;
-    try { await api(`/api/debates/${secili}/${eylem}`, {}); yenile(); }
+    try { await api(`/api/debates/${son.id}/${eylem}`, {}); yenile(); }
     catch (err) { $("hata").textContent = err.message; }
   });
 }
@@ -361,8 +368,10 @@ $("indirTum").addEventListener("click", () => {
   indir(`debate-${son.id}.json`, JSON.stringify(son, null, 2), "application/json");
 });
 $("sil").addEventListener("click", async () => {
-  if (!confirm(t("deleteAsk"))) return;
-  try { await api(`/api/debates/${secili}/delete`, {}); secili = null; sonVeri = ""; yenile(); }
+  // Ekranda görünen tartışma silinir (son), seçicideki değil.
+  const { id, topic } = son;
+  if (!confirm(`#${id} · ${topic.slice(0, 80)}\n\n${t("deleteAsk")}`)) return;
+  try { await api(`/api/debates/${id}/delete`, {}); secili = null; sonVeri = ""; yenile(); }
   catch (err) { $("hata").textContent = err.message; }
 });
 

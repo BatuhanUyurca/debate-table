@@ -25,7 +25,7 @@ claude plugin install debate-table@debate-table-local
 agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to ~/.local/bin/debate-mcp.exe>
 ```
 
-In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`.
+In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`.
 
 ## Usage
 
@@ -39,12 +39,14 @@ debate intervene question "why?"           # question: both agents reply
 debate intervene objection "wrong" --reply-to 12   # objection to message 12: its author must reply
 debate intervene constraint "budget is 0"  # constraint: shown to both agents every turn
 debate pause | resume | close              # pause | resume | close
+debate delete 3                            # permanently delete finished debate #3
 ```
 
 Then tell both assistants: "join the debate".
 
 ## Known limitations
 
+- The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
 - Only headings, lists, bold and inline code are rendered from Markdown in agent messages.
 - Agent instructions and some error messages are Turkish.
 

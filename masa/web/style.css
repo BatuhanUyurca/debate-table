@@ -80,7 +80,8 @@ main, #yeniForm { max-width: 72rem; margin: 0 auto; padding: 0 1rem; }
 .secim label { flex-direction: row; align-items: center; color: var(--yazi); }
 .baglanti { margin: 0; padding: .6rem 1rem; text-align: center; background: var(--eksi); color: var(--zemin); font-weight: 600; position: sticky; top: 3.4rem; z-index: 2; }
 .hedef { font-size: .85rem; color: var(--eksi); }
-.hata { color: var(--eksi); margin: 0; font-size: .85rem; max-width: 72rem; margin: 0 auto; width: 100%; }
+.hata { color: var(--eksi); font-size: .85rem; max-width: 72rem; margin: 0 auto; width: 100%; }
+.hata:not(:empty) { padding: .5rem 1rem; }
 @media (max-width: 640px) {
   .ust { flex-wrap: wrap; }
   .ust select { order: 9; flex-basis: 100%; }

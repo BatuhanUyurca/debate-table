@@ -42,6 +42,29 @@ def test_kor_turda_karsi_oneri_gizli_ve_kacirilmaz(yol):
     assert not any(m["kind"] == "proposal" for m in tekrar["messages"])
 
 
+def test_kor_turda_moderatore_yanit_da_gizli_sonra_bir_kez_teslim(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    oneri = db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    itiraz = db.moderator_yaz(did, "objection", "neden X?", reply_to=oneri, yol=yol)
+    yanit = db.moderatore_yanit(did, "claude", itiraz, itiraz, "çünkü X", yol=yol)
+
+    g = _bekle(yol, did, "gemini")
+    assert yanit not in [m["id"] for m in g["messages"]]
+    assert yanit not in [m["id"] for m in db.gecmis(did, "gemini", yol=yol)["messages"]]
+
+    db.oneri_gonder(did, "gemini", g["next_after"], ONERI, yol=yol)
+    g = _bekle(yol, did, "gemini", g["next_after"])
+    assert {oneri, yanit} <= {m["id"] for m in g["messages"]}
+    tekrar = _bekle(yol, did, "gemini", g["next_after"])
+    assert not {oneri, yanit} & {m["id"] for m in tekrar["messages"]}
+
+
+def test_yazan_ajan_nabiz_da_gonderir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    assert db.kullanici_gorunumu(did, yol=yol)["agents"]["claude"]["heartbeat_at"]
+
+
 def test_sira_donusumlu_ve_final_zorunlu(yol):
     did = db.tartisma_ac("konu", max_rounds=2, yol=yol)
     _kor_tur(yol, did)

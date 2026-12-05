@@ -2,7 +2,7 @@
 
 Ajanlar için:   debate wait [id] [--after N]   debate history [id]
 Kullanıcı için: debate ui | debate open "topic" | debate intervene [id] question|objection|constraint "text" [--reply-to N]
-                debate pause|resume|close [id] | debate active
+                debate pause|resume|close [id] | debate delete id | debate active
 
 `debate wait` arka planda çalıştırılmak içindir: sıra gelince ya da moderatör yazınca JSON basıp
 sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
@@ -46,13 +46,13 @@ def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, arali
     bitis = time.monotonic() + en_fazla
     son_nabiz = 0.0
     while True:
+        simdi = time.monotonic()
+        if simdi - son_nabiz >= 15:  # sıra hemen gelse de: ajan bağlı görünsün
+            db.nabiz(debate_id, kimlik)
+            son_nabiz = simdi
         d = db.durum(debate_id, kimlik, after)
         if d["ready"]:
             return d
-        simdi = time.monotonic()
-        if simdi - son_nabiz >= 15:
-            db.nabiz(debate_id, kimlik)
-            son_nabiz = simdi
         if simdi >= bitis:
             # Sonsuza kadar asılı kalmasın; ajan isterse aynı --after ile tekrar başlatır.
             return {**d, "state": "timeout"}
@@ -89,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
 
     for ad in ("pause", "resume", "close"):
         alt.add_parser(ad).add_argument("id", type=int, nargs="?")
+    # Kalıcı silme: numara zorunlu, "tek aktif tartışma" tahmini yapılmaz.
+    alt.add_parser("delete", help="Permanently delete a finished debate").add_argument("id", type=int)
     alt.add_parser("active", help="List the active debates")
     u = alt.add_parser("ui", help="Open the moderator UI in the browser")
     u.add_argument("--port", type=int, default=8765)
@@ -109,6 +111,9 @@ def main(argv: list[str] | None = None) -> int:
             _yazdir({"ok": True})
         elif x.komut == "close":
             db.kapat(_id(x.id))
+            _yazdir({"ok": True})
+        elif x.komut == "delete":
+            db.sil(x.id)
             _yazdir({"ok": True})
         elif x.komut == "active":
             _yazdir(db.aktif_tartismalar())

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import sys
 import threading
 import webbrowser
@@ -27,14 +28,14 @@ CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' d
 
 
 class Isleyici(BaseHTTPRequestHandler):
-    port = 0
-    istek_geldi = threading.Event()  # açık kalmış bir sekme yeniden bağlandı mı?
+    server: Sunucu
 
     def log_message(self, format: str, *args: Any) -> None:  # konsolu kirletme
         pass
 
     def _host_ok(self) -> bool:
-        return self.headers.get("Host") in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+        port = self.server.server_port
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
     def _gonder(self, kod: int, govde: bytes, tur: str) -> None:
         self.send_response(kod)
@@ -51,8 +52,8 @@ class Isleyici(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if not self._host_ok():
-            return self._json(403, {"error": "host"})
-        self.istek_geldi.set()
+            return self._json(403, {"error": "Invalid host"})
+        self.server.istek_geldi.set()
         yol = self.path.split("?")[0]
         try:
             if yol in STATIK:
@@ -64,36 +65,47 @@ class Isleyici(BaseHTTPRequestHandler):
                 return self._json(200, db.kullanici_gorunumu(int(m[1])))
         except db.MasaHatasi as e:
             return self._json(400, {"error": str(e)})
-        self._json(404, {"error": "yok"})
+        except sqlite3.Error:
+            return self._json(500, {"error": "Database error"})
+        self._json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
         if not self._host_ok():
-            return self._json(403, {"error": "host"})
-        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
-            return self._json(415, {"error": "json"})
+            return self._json(403, {"error": "Invalid host"})
+        icerik_turu = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if icerik_turu != "application/json":
+            return self._json(415, {"error": "Content-Type must be application/json"})
         try:
             uzunluk = int(self.headers.get("Content-Length") or 0)
             if not 0 <= uzunluk <= 64_000:
-                return self._json(413, {"error": "büyük"})
+                return self._json(413, {"error": "Payload too large"})
             veri = json.loads(self.rfile.read(uzunluk) or b"{}")
             if not isinstance(veri, dict):
-                return self._json(400, {"error": "json nesnesi bekleniyor"})
+                return self._json(400, {"error": "Expected a JSON object"})
             yol = self.path
             if yol == "/api/debates":
-                did = db.tartisma_ac(
-                    veri.get("topic"), int(veri.get("max_rounds") or db.VARSAYILAN_TUR),
-                    bool(veri.get("step_mode")),
-                )
+                ham_tur = veri.get("max_rounds")
+                if ham_tur is None:
+                    turlar = db.VARSAYILAN_TUR
+                elif isinstance(ham_tur, bool) or not isinstance(ham_tur, int):
+                    raise ValueError("max_rounds must be an integer between 2 and 10.")
+                else:
+                    turlar = ham_tur
+                did = db.tartisma_ac(veri.get("topic"), turlar, bool(veri.get("step_mode")))
                 return self._json(200, {"id": did})
             m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close|delete)", yol)
             if not m:
-                return self._json(404, {"error": "yok"})
+                return self._json(404, {"error": "Not found"})
             did, eylem = int(m[1]), m[2]
             if eylem == "moderator":
-                mid = db.moderator_yaz(
-                    did, veri.get("kind"), veri.get("text"),
-                    None if veri.get("reply_to") is None else int(veri["reply_to"]),
-                )
+                ham_yanit = veri.get("reply_to")
+                if ham_yanit is None:
+                    yanit_hedef = None
+                elif isinstance(ham_yanit, bool) or not isinstance(ham_yanit, int):
+                    raise ValueError("reply_to must be an integer.")
+                else:
+                    yanit_hedef = ham_yanit
+                mid = db.moderator_yaz(did, veri.get("kind"), veri.get("text"), yanit_hedef)
                 return self._json(200, {"id": mid})
             if eylem in ("pause", "resume"):
                 db.duraklat(did, eylem == "pause")
@@ -104,25 +116,33 @@ class Isleyici(BaseHTTPRequestHandler):
             self._json(200, {"ok": True})
         except (db.MasaHatasi, ValueError, TypeError) as e:
             self._json(400, {"error": str(e)})
+        except sqlite3.Error:
+            self._json(500, {"error": "Database error"})
 
 
 class Sunucu(ThreadingHTTPServer):
     # Windows'ta SO_REUSEADDR ikinci sunucunun aynı porta bağlanmasına izin verir.
     allow_reuse_address = sys.platform != "win32"
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.istek_geldi = threading.Event()  # açık kalmış bir sekme yeniden bağlandı mı?
+        super().__init__(*args, **kwargs)
+
 
 def calistir(port: int = 8765, ac: bool = True) -> None:
-    Isleyici.port = port
-    adres = f"http://127.0.0.1:{port}/"
     try:
         sunucu = Sunucu(("127.0.0.1", port), Isleyici)
     except OSError:
-        raise SystemExit(f"Port {port} is in use: Debate Table is probably already running at {adres}")
+        raise SystemExit(
+            f"Port {port} is in use: Debate Table is probably already running at http://127.0.0.1:{port}/"
+        )
+    adres = f"http://127.0.0.1:{sunucu.server_port}/"
     print(f"Debate Table: {adres}  (Ctrl+C to stop)", flush=True)
+    zamanlayici: threading.Timer | None = None
     if ac:
         # Açık kalmış sekme 2 sn'de bir yeniden dener; 3 sn içinde gelirse yeni sekme açma.
-        Isleyici.istek_geldi.clear()
-        zamanlayici = threading.Timer(3, lambda: Isleyici.istek_geldi.is_set() or webbrowser.open(adres))
+        sunucu.istek_geldi.clear()
+        zamanlayici = threading.Timer(3, lambda: sunucu.istek_geldi.is_set() or webbrowser.open(adres))
         zamanlayici.daemon = True
         zamanlayici.start()
     try:
@@ -130,4 +150,6 @@ def calistir(port: int = 8765, ac: bool = True) -> None:
     except KeyboardInterrupt:
         print("Stopped. Run `debate ui` to start it again.", flush=True)
     finally:
+        if zamanlayici is not None:
+            zamanlayici.cancel()
         sunucu.server_close()

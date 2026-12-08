@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from masa import db
@@ -247,3 +249,260 @@ def test_cursor_yazinca_ilerler_kurtarma_icin(yol):
     db.arguman_gonder(did, "claude", after, "a", "kismen", yol=yol)
     # after verilmeden (yeni oturum) sunucu cursor'ından devam eder.
     assert _bekle(yol, did, "claude")["next_after"] >= after
+
+
+def test_adim_modu_her_tur_sonunda_duraklatir(yol):
+    did = db.tartisma_ac("konu", step_mode=True, yol=yol)
+    db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    db.oneri_gonder(did, "gemini", 0, ONERI, yol=yol)
+    assert db.durum(did, "claude", 0, yol=yol)["paused"]  # kör tur bitti
+    db.duraklat(did, False, yol=yol)
+    db.arguman_gonder(did, "claude", 0, "a", "kismen", yol=yol)
+    assert not db.durum(did, "claude", 0, yol=yol)["paused"]  # tur yarıda
+    db.arguman_gonder(did, "gemini", 0, "b", "kismen", yol=yol)
+    assert db.durum(did, "claude", 0, yol=yol)["paused"]  # tur bitti
+
+
+def test_last_seen_id_ust_sinir_ve_bool_reddedilir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    # Mesaj yokken en büyük id 0'dır: 1, -1, True, False reddedilir.
+    for gecersiz in (True, False, -1, 1, 999):
+        with pytest.raises(db.MasaHatasi) as e:
+            db.oneri_gonder(did, "claude", gecersiz, ONERI, yol=yol)
+        assert not isinstance(e.value, db.BayatYazma)
+
+    oneri_id = db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    db.oneri_gonder(did, "gemini", 0, ONERI, yol=yol)
+    soru_id = db.moderator_yaz(did, "question", "neden?", yol=yol)
+
+    # moderatore_yanit da bool, negatif ve max_id üstünü reddetmeli.
+    for gecersiz in (True, False, -1, soru_id + 1, 9999):
+        with pytest.raises(db.MasaHatasi) as e:
+            db.moderatore_yanit(did, "claude", gecersiz, soru_id, "yanıt", yol=yol)
+        assert not isinstance(e.value, db.BayatYazma)
+
+    # reply_to için bool reddedilmeli (mesaj 1 olsa bile True == 1 eşleşmemeli).
+    assert oneri_id == 1
+    with pytest.raises(db.MasaHatasi):
+        db.moderator_yaz(did, "objection", "itiraz", reply_to=True, yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.moderatore_yanit(did, "claude", soru_id, True, "yanıt", yol=yol)
+
+    db.moderatore_yanit(did, "claude", soru_id, soru_id, "yanıt", yol=yol)
+    db.moderatore_yanit(did, "gemini", soru_id, soru_id, "yanıt", yol=yol)
+    after = _bekle(yol, did, "claude")["next_after"]
+    with pytest.raises(db.MasaHatasi):
+        db.arguman_gonder(did, "claude", after, "a", "kismen", reply_to=True, yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.arguman_gonder(did, "claude", after + 10, "a", "kismen", yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.tartisma_ac("konu", max_rounds=True, yol=yol)
+
+
+def test_moderatore_yanit_duraklatilmis_tartismada_reddedilir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    _kor_tur(yol, did)
+    soru = db.moderator_yaz(did, "question", "neden?", yol=yol)
+    db.duraklat(did, True, yol=yol)
+    with pytest.raises(db.MasaHatasi, match="paused") as e:
+        db.moderatore_yanit(did, "claude", soru, soru, "çünkü", yol=yol)
+    assert not isinstance(e.value, db.BayatYazma)
+
+    db.duraklat(did, False, yol=yol)
+    assert db.moderatore_yanit(did, "claude", soru, soru, "çünkü", yol=yol) > soru
+
+
+def test_adim_modu_reddedilen_erken_finalde_tur_sonunda_duraklatir(yol):
+    did = db.tartisma_ac("konu", max_rounds=4, step_mode=True, yol=yol)
+    _kor_tur(yol, did)
+    assert _bekle(yol, did, "claude")["paused"]
+    db.duraklat(did, False, yol=yol)
+
+    # 2. tur
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+    assert _bekle(yol, did, "claude")["paused"]
+    db.duraklat(did, False, yol=yol)
+
+    # 3. tur: claude argüman, gemini (2. konuşmacı) erken final önerir; claude reddedince tur bitti -> duraklar.
+    _konus(yol, did, "claude")
+    db.final_oner(did, "gemini", _bekle(yol, did, "gemini")["next_after"], "özet", yol=yol)
+    assert _reddet(yol, did, "claude") == "debating"
+    assert _bekle(yol, did, "claude")["paused"] is True
+
+    # 4. tur: devam ettirilince claude (1. konuşmacı) erken final önerir; gemini reddedince tur yarım -> duraklamaz.
+    db.duraklat(did, False, yol=yol)
+    db.final_oner(did, "claude", _bekle(yol, did, "claude")["next_after"], "özet 2", yol=yol)
+    assert _reddet(yol, did, "gemini") == "debating"
+    g = _bekle(yol, did, "gemini")
+    assert g["paused"] is False and g["action"] == "post_argument" and g["round"] == 4
+
+
+def test_tur_sayaci_duraklatma_moderator_yaniti_ve_kapamada_dusmez(yol):
+    did = db.tartisma_ac("konu", max_rounds=4, yol=yol)
+    _kor_tur(yol, did)
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+    assert _bekle(yol, did, "claude")["round"] == 3
+
+    # Duraklatılınca round 3 olarak kalmalı.
+    db.duraklat(did, True, yol=yol)
+    assert _bekle(yol, did, "claude")["round"] == 3
+    assert _bekle(yol, did, "gemini")["round"] == 3
+    gorunum = db.kullanici_gorunumu(did, yol=yol)
+    assert gorunum["agents"]["claude"]["round"] == 3
+    assert gorunum["agents"]["gemini"]["round"] == 3
+
+    # Moderatör sorusu / itirazı beklenirken de round 3 kalmalı.
+    db.duraklat(did, False, yol=yol)
+    arg = db.arguman_gonder(did, "claude", _bekle(yol, did, "claude")["next_after"], "a", "kismen", yol=yol)
+    db.moderator_yaz(did, "objection", "neden?", reply_to=arg, yol=yol)
+    c = _bekle(yol, did, "claude")
+    g = _bekle(yol, did, "gemini")
+    assert c["action"] == "moderator_reply" and c["round"] == 3
+    assert g["action"] is None and g["round"] == 3
+
+    # Kapanınca da round 3 kalmalı.
+    db.kapat(did, yol=yol)
+    assert _bekle(yol, did, "claude")["round"] == 3
+
+    # Kör turda kapatılan tartışmada round 1 olmalı.
+    did2 = db.tartisma_ac("kör kapanan", yol=yol)
+    db.kapat(did2, yol=yol)
+    assert _bekle(yol, did2, "claude")["round"] == 1
+
+
+def test_kapali_ve_duraklatilmis_tartisma_bayat_yazma_yerine_masa_hatasi_verir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    _kor_tur(yol, did)
+    eski = _bekle(yol, did, "claude")["next_after"]
+    soru = db.moderator_yaz(did, "question", "kısıtlı soru", yol=yol)
+
+    db.duraklat(did, True, yol=yol)
+    with pytest.raises(db.MasaHatasi, match="paused") as e1:
+        db.arguman_gonder(did, "claude", eski, "a", "kismen", yol=yol)
+    assert not isinstance(e1.value, db.BayatYazma)
+    with pytest.raises(db.MasaHatasi, match="paused") as e2:
+        db.moderatore_yanit(did, "claude", eski, soru, "yanıt", yol=yol)
+    assert not isinstance(e2.value, db.BayatYazma)
+
+    db.kapat(did, yol=yol)
+    with pytest.raises(db.MasaHatasi, match="closed") as e3:
+        db.arguman_gonder(did, "claude", eski, "a", "kismen", yol=yol)
+    assert not isinstance(e3.value, db.BayatYazma)
+    with pytest.raises(db.MasaHatasi, match="closed") as e4:
+        db.moderatore_yanit(did, "claude", eski, soru, "yanıt", yol=yol)
+    assert not isinstance(e4.value, db.BayatYazma)
+
+
+def test_kapat_duraklatmayi_temizler_ve_duraklat_kapaliyi_reddeder(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    db.duraklat(did, True, yol=yol)
+    db.kapat(did, yol=yol)
+    t = db.kullanici_gorunumu(did, yol=yol)
+    assert t["status"] == "unresolved" and t["paused"] == 0
+
+    with pytest.raises(db.MasaHatasi, match="already finished"):
+        db.duraklat(did, True, yol=yol)
+    with pytest.raises(db.MasaHatasi, match="already finished"):
+        db.duraklat(did, False, yol=yol)
+
+
+def test_yetim_presence_engellenir_ve_silinen_idye_sizmaz(yol):
+    # Olmayan tartışmaya nabız atılamaz.
+    with pytest.raises(db.MasaHatasi, match="Debate not found"):
+        db.nabiz(999, "claude", yol=yol)
+    with db._oku(yol) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM presence").fetchone()[0] == 0
+        fks = conn.execute("PRAGMA foreign_key_list(presence)").fetchall()
+        assert any(r["table"] == "debates" and r["on_delete"] == "CASCADE" for r in fks)
+
+    did = db.tartisma_ac("konu", yol=yol)
+    db.nabiz(did, "claude", yol=yol)
+    db.kapat(did, yol=yol)
+    db.sil(did, yol=yol)
+    with pytest.raises(db.MasaHatasi, match="Debate not found"):
+        db.nabiz(did, "claude", yol=yol)
+
+    # Aynı ID yeniden kullanıldığında eski heartbeat sızmamalı.
+    did2 = db.tartisma_ac("yeni", yol=yol)
+    assert did2 == did
+    assert db.kullanici_gorunumu(did2, yol=yol)["agents"]["claude"]["heartbeat_at"] is None
+
+
+def test_yaz_transaction_baslamadan_hata_olursa_rollback_maskelemez(yol, monkeypatch):
+    db.tartisma_ac("konu", yol=yol)
+    engel = sqlite3.connect(yol, isolation_level=None)
+    engel.execute("BEGIN EXCLUSIVE")
+    try:
+        gercek_baglan = db._baglan
+
+        def hizli_baglan(p=None):
+            c = gercek_baglan(p)
+            c.execute("PRAGMA busy_timeout=10")
+            return c
+
+        monkeypatch.setattr(db, "_baglan", hizli_baglan)
+        with pytest.raises(sqlite3.OperationalError) as e:
+            with db._yaz(yol):
+                pass
+        assert "locked" in str(e.value).lower()
+        assert "cannot rollback" not in str(e.value).lower()
+    finally:
+        engel.execute("ROLLBACK")
+        engel.close()
+
+
+def test_eski_sema_step_mode_migrasyonu_ve_user_version(yol):
+    # Eski sürüm (v0): step_mode yok, presence FK yok, yetim presence satırı var.
+    ham = sqlite3.connect(yol)
+    ham.executescript(
+        """
+        CREATE TABLE debates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic TEXT NOT NULL,
+            status TEXT NOT NULL,
+            paused INTEGER NOT NULL DEFAULT 0,
+            max_rounds INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            debate_id INTEGER NOT NULL REFERENCES debates(id),
+            sender TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            body TEXT NOT NULL,
+            reply_to INTEGER REFERENCES messages(id),
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE presence (
+            debate_id INTEGER NOT NULL,
+            agent TEXT NOT NULL,
+            last_seen_id INTEGER NOT NULL DEFAULT 0,
+            heartbeat_at TEXT,
+            PRIMARY KEY (debate_id, agent)
+        );
+        INSERT INTO debates(id, topic, status, paused, max_rounds, created_at)
+        VALUES (1, 'eski konu', 'blind', 0, 4, '2026-01-01T00:00:00Z');
+        INSERT INTO presence(debate_id, agent, last_seen_id, heartbeat_at)
+        VALUES (99, 'claude', 5, '2026-01-01T00:00:00Z');
+        """
+    )
+    ham.commit()
+    ham.close()
+
+    liste = db.tartismalar(yol=yol)
+    assert len(liste) == 1 and liste[0]["topic"] == "eski konu"
+
+    with db._oku(yol) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SEMA_SURUMU
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
+        assert "step_mode" in sutunlar
+        assert conn.execute("SELECT step_mode FROM debates WHERE id = 1").fetchone()[0] == 0
+        # Yetim presence satırı migrasyonda temizlenmiş olmalı.
+        assert conn.execute("SELECT COUNT(*) FROM presence WHERE debate_id = 99").fetchone()[0] == 0
+
+    # Eski DB'de FK olmasa bile nabiz() olmayan tartışmayı reddetmeli.
+    with pytest.raises(db.MasaHatasi, match="Debate not found"):
+        db.nabiz(99, "claude", yol=yol)

@@ -3,3 +3,8 @@ __pycache__/
 .pytest_cache/
 .impeccable/
 *.db
+*.db-wal
+*.db-shm
+dist/
+build/
+*.egg-info/

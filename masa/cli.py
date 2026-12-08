@@ -44,13 +44,14 @@ def _id(arg: int | None) -> int:
 
 def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, aralik: float = 1.0) -> dict:
     bitis = time.monotonic() + en_fazla
-    son_nabiz = 0.0
+    son_nabiz: float | None = None
     while True:
         simdi = time.monotonic()
-        if simdi - son_nabiz >= 15:  # sıra hemen gelse de: ajan bağlı görünsün
+        d = db.durum(debate_id, kimlik, after)
+        if d["state"] != "finished" and (son_nabiz is None or simdi - son_nabiz >= 15):
+            # Sıra hemen gelse de: ajan bağlı görünsün.
             db.nabiz(debate_id, kimlik)
             son_nabiz = simdi
-        d = db.durum(debate_id, kimlik, after)
         if d["ready"]:
             return d
         if simdi >= bitis:

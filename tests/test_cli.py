@@ -85,3 +85,235 @@ def test_cli_kapali_tartismada_pause_ingilizce_hata_verir(tmp_path, monkeypatch,
     db.kapat(did, yol=db_path)
     assert cli.main(["pause", str(did)]) == 1
     assert "Debate already finished." in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_cli_version(capsys):
+    import pytest
+
+    for flag in ("--version", "-V"):
+        with pytest.raises(SystemExit) as exc:
+            cli.main([flag])
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert "debate-table" in out
+
+
+def test_cli_list_tum_tartismalari_gosterir(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+
+    assert cli.main(["list"]) == 0
+    assert "No debates found." in capsys.readouterr().out
+
+    d1 = db.tartisma_ac("ilk konu", template="architecture", yol=db_path)
+    db.kapat(d1, yol=db_path)
+    d2 = db.tartisma_ac("ikinci konu", template="tradeoff", yol=db_path)
+    db.duraklat(d2, True, yol=db_path)
+
+    assert cli.main(["list"]) == 0
+    cikti = capsys.readouterr().out
+    satirlar = cikti.strip().splitlines()
+    assert len(satirlar) == 2
+    assert f"#{d2}" in satirlar[0] and "(paused)" in satirlar[0] and "[tradeoff]" in satirlar[0]
+    assert f"#{d1}" in satirlar[1] and "unresolved" in satirlar[1] and "[architecture]" in satirlar[1]
+
+    assert cli.main(["list", "--json"]) == 0
+    veri = json.loads(capsys.readouterr().out)
+    assert [x["id"] for x in veri] == [d2, d1]
+
+
+def test_cli_open_baglam_sablon_dosya_kisit_ve_wait_history(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+
+    rc = cli.main(
+        [
+            "open",
+            "API tasarımı",
+            "--context",
+            "Mevcut servisleri koru.",
+            "--file",
+            "masa/db.py",
+            "--file",
+            "masa/cli.py",
+            "--template",
+            "critique",
+            "--constraint",
+            "Geriye uyumlu ol",
+            "--constraint",
+            "Ek paket yok",
+        ]
+    )
+    assert rc == 0
+    did = json.loads(capsys.readouterr().out)["debate_id"]
+
+    # wait çıktısı şablon, rehber, bağlam ve kısıtları içerir
+    assert cli.main(["wait", str(did), "--identity", "claude", "--max-wait", "0.1"]) == 0
+    w = json.loads(capsys.readouterr().out)
+    assert w["debate_template"] == "critique"
+    assert w["debate_template_guidance"] == db.TARTISMA_SABLONLARI["critique"]["guidance"]
+    assert w["context"] == "Mevcut servisleri koru."
+    assert w["context_files"] == ["masa/db.py", "masa/cli.py"]
+    assert [c["text"] for c in w["constraints"]] == ["Geriye uyumlu ol", "Ek paket yok"]
+
+    # Tartışmayı yapısal final + karar notu ile bitir
+    db.oneri_gonder(did, "claude", w["next_after"], ONERI, yol=db_path)
+    after_g = db.durum(did, "gemini", yol=db_path)["next_after"]
+    db.oneri_gonder(did, "gemini", after_g, ONERI, yol=db_path)
+    after_c = db.durum(did, "claude", yol=db_path)["next_after"]
+    db.arguman_gonder(did, "claude", after_c, "arg1", "kismen", yol=db_path)
+    after_g = db.durum(did, "gemini", yol=db_path)["next_after"]
+    db.arguman_gonder(did, "gemini", after_g, "arg2", "katiliyorum", yol=db_path)
+    after_c = db.durum(did, "claude", yol=db_path)["next_after"]
+    db.final_oner(
+        did,
+        "claude",
+        after_c,
+        agreed=["A maddesi"],
+        disagreements=["B maddesi"],
+        user_decisions=["C kararı"],
+        yol=db_path,
+    )
+    after_g = db.durum(did, "gemini", yol=db_path)["next_after"]
+    db.final_yanitla(did, "gemini", after_g, approve=True, yol=db_path)
+    db.karar_notu_yaz(did, "Moderatör nihai kararı", yol=db_path)
+
+    # history çıktısı tüm yeni alanları içerir
+    assert cli.main(["history", str(did), "--identity", "claude"]) == 0
+    h = json.loads(capsys.readouterr().out)
+    assert h["debate_template"] == "critique"
+    assert h["debate_template_guidance"] == db.TARTISMA_SABLONLARI["critique"]["guidance"]
+    assert h["context"] == "Mevcut servisleri koru."
+    assert h["context_files"] == ["masa/db.py", "masa/cli.py"]
+    assert h["decision_note"] == "Moderatör nihai kararı"
+    finaller = [m for m in h["messages"] if m["kind"] == "final"]
+    assert finaller[-1]["body"]["agreed"] == ["A maddesi"]
+    assert finaller[-1]["body"]["disagreements"] == ["B maddesi"]
+    assert finaller[-1]["body"]["user_decisions"] == ["C kararı"]
+
+    # bitmiş tartışmada wait de decision_note içerir
+    assert cli.main(["wait", str(did), "--identity", "claude", "--max-wait", "0.1"]) == 0
+    wf = json.loads(capsys.readouterr().out)
+    assert wf["state"] == "finished"
+    assert wf["decision_note"] == "Moderatör nihai kararı"
+
+
+def test_cli_export_md_json_adr_ve_dosya(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+    did = db.tartisma_ac("Dışa aktarma konusu", template="architecture", yol=db_path)
+
+    assert cli.main(["export", str(did)]) == 0
+    md_out = capsys.readouterr().out
+    assert f"# Debate #{did}: Dışa aktarma konusu" in md_out
+
+    assert cli.main(["export", str(did), "--format", "json"]) == 0
+    js_out = json.loads(capsys.readouterr().out)
+    assert js_out["id"] == did
+
+    hedef = tmp_path / "adr.md"
+    assert cli.main(["export", str(did), "--format", "adr", "-o", str(hedef)]) == 0
+    assert "Exported debate" in capsys.readouterr().out
+    assert "# ADR: Dışa aktarma konusu" in hedef.read_text(encoding="utf-8")
+
+    # Olmayan ID hata verir
+    assert cli.main(["export", "999"]) == 1
+    assert "Debate not found: 999" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_cli_doctor_saglikli_ve_hatali(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+
+    # Henüz oluşturulmamış DB (yazılabilir dizin) -> sağlıklı
+    assert cli.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "Status: healthy" in out
+    assert "[OK] Python:" in out
+    assert "[OK] DEBATE_IDENTITY: claude" in out
+    assert "[OK] MCP package:" in out
+
+    # Oluşturulmuş DB -> şema sürümü kontrol edilir
+    db.tartisma_ac("doktor testi", yol=db_path)
+    assert cli.main(["doctor"]) == 0
+    out2 = capsys.readouterr().out
+    assert f"user_version={db.SEMA_SURUMU}" in out2
+
+    # DB yolu dizin olursa kritik hata (exit 1)
+    dizin = tmp_path / "klasor_db"
+    dizin.mkdir()
+    monkeypatch.setenv("DEBATE_DB", str(dizin))
+    assert cli.main(["doctor"]) == 1
+    out3 = capsys.readouterr().out
+    assert "[FAIL] Database:" in out3
+    assert "Status: unhealthy" in out3
+
+
+def test_cli_open_ve_akis_ozel_koltuklar(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+
+    # Geçersiz --seats değerleri reddedilir
+    for hatali in ("codex", "codex,codex", "user,codex", "Bad!,deepseek"):
+        assert cli.main(["open", "hatalı", "--seats", hatali]) == 1
+        assert json.loads(capsys.readouterr().out)["error"]
+
+    # Geçerli özel koltuklarla açılış
+    assert cli.main(["open", "özel koltuk konusu", "--seats", "codex, deepseek", "--template", "tradeoff"]) == 0
+    acilis = json.loads(capsys.readouterr().out)
+    did = acilis["debate_id"]
+    assert acilis["seats"] == ["codex", "deepseek"]
+
+    # Varsayılan koltuklarla ikinci tartışma
+    d_varsayilan = db.tartisma_ac("varsayılan konu", yol=db_path)
+
+    # list: özel koltukları [codex vs deepseek] olarak gösterir, varsayılanı sade bırakır
+    assert cli.main(["list"]) == 0
+    satirlar = capsys.readouterr().out.strip().splitlines()
+    satir_varsayilan = next(s for s in satirlar if f"#{d_varsayilan}" in s)
+    satir_ozel = next(s for s in satirlar if f"#{did}" in s)
+    assert "[codex vs deepseek]" in satir_ozel
+    assert "[tradeoff]" in satir_ozel
+    assert "[claude vs gemini]" not in satir_varsayilan
+
+    assert cli.main(["list", "--json"]) == 0
+    liste_json = json.loads(capsys.readouterr().out)
+    ozel_kayit = next(x for x in liste_json if x["id"] == did)
+    assert ozel_kayit["seats"] == ["codex", "deepseek"]
+
+    # wait ve history özel koltuklarla çalışır ve seats alanını döndürür
+    assert cli.main(["wait", str(did), "--identity", "codex", "--max-wait", "0.1"]) == 0
+    w = json.loads(capsys.readouterr().out)
+    assert w["seats"] == ["codex", "deepseek"]
+    assert w["state"] == "your_turn"
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "deepseek")
+    assert cli.main(["history", str(did)]) == 0
+    h = json.loads(capsys.readouterr().out)
+    assert h["seats"] == ["codex", "deepseek"]
+
+    # Katılımcı olmayan veya geçersiz kimlik reddedilir
+    assert cli.main(["wait", str(did), "--identity", "claude", "--max-wait", "0.1"]) == 1
+    hata_katilimci = json.loads(capsys.readouterr().out)["error"]
+    assert "not a participant" in hata_katilimci
+
+    assert cli.main(["wait", str(did), "--identity", "Bad!", "--max-wait", "0.1"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"]
+
+
+def test_cli_doctor_ozel_ve_gecersiz_kimlik(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    assert cli.main(["doctor"]) == 0
+    out_ok = capsys.readouterr().out
+    assert "[OK] DEBATE_IDENTITY: codex" in out_ok
+    assert "Status: healthy" in out_ok
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "user")
+    assert cli.main(["doctor"]) == 0
+    out_warn = capsys.readouterr().out
+    assert "[WARN] DEBATE_IDENTITY: 'user'" in out_warn
+    assert "reserved" in out_warn

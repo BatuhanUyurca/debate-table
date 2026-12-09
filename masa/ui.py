@@ -7,6 +7,7 @@ tarayıcı üzerinden istek atması engellenir.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -27,6 +28,28 @@ STATIK = {
 CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
 
+def _etag_eslesir(baslik: str | None, etag: str) -> bool:
+    if not baslik:
+        return False
+    for parca in baslik.split(","):
+        aday = parca.strip()
+        if aday == "*":
+            return True
+        if aday.startswith("W/"):
+            aday = aday[2:].strip()
+        if aday == etag:
+            return True
+    return False
+
+
+def _metin_listesi_dogrula(deger: Any, alan: str) -> list[str] | None:
+    if deger is None:
+        return None
+    if not isinstance(deger, list) or not all(isinstance(x, str) for x in deger):
+        raise ValueError(f"'{alan}' must be a list of strings.")
+    return deger
+
+
 class Isleyici(BaseHTTPRequestHandler):
     server: Sunucu
 
@@ -37,18 +60,36 @@ class Isleyici(BaseHTTPRequestHandler):
         port = self.server.server_port
         return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
-    def _gonder(self, kod: int, govde: bytes, tur: str) -> None:
+    def _gonder(self, kod: int, govde: bytes, tur: str, *, etag: str | None = None) -> None:
         self.send_response(kod)
         self.send_header("Content-Type", tur)
         self.send_header("Content-Length", str(len(govde)))
+        if etag is not None:
+            self.send_header("ETag", etag)
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(govde)
 
+    def _degismedi(self, etag: str) -> None:
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def _json(self, kod: int, veri: Any) -> None:
         self._gonder(kod, json.dumps(veri, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def _json_etag(self, veri: Any) -> None:
+        govde = json.dumps(veri, ensure_ascii=False).encode()
+        etag = f'"{hashlib.sha256(govde).hexdigest()}"'
+        baslik = ", ".join(self.headers.get_all("If-None-Match") or ())
+        if _etag_eslesir(baslik, etag):
+            return self._degismedi(etag)
+        self._gonder(200, govde, "application/json; charset=utf-8", etag=etag)
 
     def do_GET(self) -> None:
         if not self._host_ok():
@@ -59,10 +100,12 @@ class Isleyici(BaseHTTPRequestHandler):
             if yol in STATIK:
                 ad, tur = STATIK[yol]
                 return self._gonder(200, (files("masa") / "web" / ad).read_bytes(), tur)
+            if yol == "/api/templates":
+                return self._json(200, db.TARTISMA_SABLONLARI)
             if yol == "/api/debates":
-                return self._json(200, db.tartismalar())
+                return self._json_etag(db.tartismalar())
             if m := re.fullmatch(r"/api/debates/(\d+)", yol):
-                return self._json(200, db.kullanici_gorunumu(int(m[1])))
+                return self._json_etag(db.kullanici_gorunumu(int(m[1])))
         except db.MasaHatasi as e:
             return self._json(400, {"error": str(e)})
         except sqlite3.Error:
@@ -91,9 +134,37 @@ class Isleyici(BaseHTTPRequestHandler):
                     raise ValueError("max_rounds must be an integer between 2 and 10.")
                 else:
                     turlar = ham_tur
-                did = db.tartisma_ac(veri.get("topic"), turlar, bool(veri.get("step_mode")))
+                ham_baglam = veri.get("context")
+                if ham_baglam is None:
+                    baglam = ""
+                elif not isinstance(ham_baglam, str):
+                    raise ValueError("'context' must be a string.")
+                else:
+                    baglam = ham_baglam
+                ham_sablon = veri.get("template")
+                if ham_sablon is None:
+                    sablon = ""
+                elif not isinstance(ham_sablon, str):
+                    raise ValueError("'template' must be a string.")
+                else:
+                    sablon = ham_sablon
+                dosyalar = _metin_listesi_dogrula(veri.get("context_files"), "context_files")
+                kisitlar = _metin_listesi_dogrula(veri.get("constraints"), "constraints")
+                koltuklar = _metin_listesi_dogrula(veri.get("seats"), "seats")
+                if koltuklar is not None and len(koltuklar) != 2:
+                    raise ValueError("'seats' must be a list of 2 strings.")
+                did = db.tartisma_ac(
+                    veri.get("topic"),
+                    turlar,
+                    bool(veri.get("step_mode")),
+                    seats=koltuklar,
+                    context=baglam,
+                    context_files=dosyalar,
+                    template=sablon,
+                    constraints=kisitlar,
+                )
                 return self._json(200, {"id": did})
-            m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close|delete)", yol)
+            m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close|delete|decision)", yol)
             if not m:
                 return self._json(404, {"error": "Not found"})
             did, eylem = int(m[1]), m[2]
@@ -107,6 +178,11 @@ class Isleyici(BaseHTTPRequestHandler):
                     yanit_hedef = ham_yanit
                 mid = db.moderator_yaz(did, veri.get("kind"), veri.get("text"), yanit_hedef)
                 return self._json(200, {"id": mid})
+            if eylem == "decision":
+                not_metni = veri.get("note")
+                if not isinstance(not_metni, str):
+                    raise ValueError("'note' must be a string.")
+                return self._json(200, db.karar_notu_yaz(did, not_metni))
             if eylem in ("pause", "resume"):
                 db.duraklat(did, eylem == "pause")
             elif eylem == "delete":

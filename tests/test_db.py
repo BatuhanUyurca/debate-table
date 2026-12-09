@@ -1,3 +1,4 @@
+import re
 import sqlite3
 
 import pytest
@@ -506,3 +507,512 @@ def test_eski_sema_step_mode_migrasyonu_ve_user_version(yol):
     # Eski DB'de FK olmasa bile nabiz() olmayan tartışmayı reddetmeli.
     with pytest.raises(db.MasaHatasi, match="Debate not found"):
         db.nabiz(99, "claude", yol=yol)
+
+
+def test_tartismalar_ve_kullanici_gorunumu_arayuz_alanlari(yol):
+    iso_utc = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+    did = db.tartisma_ac("konu", yol=yol)
+
+    liste = db.tartismalar(yol=yol)
+    assert len(liste) == 1
+    assert set(liste[0]) == {"id", "topic", "status", "paused", "template", "seats", "created_at"}
+    assert liste[0]["status"] == "blind" and liste[0]["paused"] == 0 and liste[0]["template"] == ""
+    assert liste[0]["seats"] == ["claude", "gemini"]
+    assert iso_utc.match(liste[0]["created_at"])
+
+    db.duraklat(did, True, yol=yol)
+    assert db.tartismalar(yol=yol)[0]["paused"] == 1
+    db.duraklat(did, False, yol=yol)
+    assert db.tartismalar(yol=yol)[0]["paused"] == 0
+
+    db.oneri_gonder(did, "claude", 0, ONERI, yol=yol)
+    db.moderator_yaz(did, "question", "neden?", yol=yol)
+    gorunum = db.kullanici_gorunumu(did, yol=yol)
+    assert len(gorunum["messages"]) == 2
+    for m in gorunum["messages"]:
+        assert isinstance(m["created_at"], str) and iso_utc.match(m["created_at"])
+
+
+def test_sema_v2_migrasyonu_yeni_sutunlari_ekler(yol):
+    # v2 veritabanı: step_mode var, yeni v3 sütunları yok.
+    ham = sqlite3.connect(yol)
+    ham.executescript(
+        """
+        CREATE TABLE debates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic TEXT NOT NULL,
+            status TEXT NOT NULL,
+            paused INTEGER NOT NULL DEFAULT 0,
+            step_mode INTEGER NOT NULL DEFAULT 0,
+            max_rounds INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            debate_id INTEGER NOT NULL REFERENCES debates(id),
+            sender TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            body TEXT NOT NULL,
+            reply_to INTEGER REFERENCES messages(id),
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE presence (
+            debate_id INTEGER NOT NULL,
+            agent TEXT NOT NULL,
+            last_seen_id INTEGER NOT NULL DEFAULT 0,
+            heartbeat_at TEXT,
+            PRIMARY KEY (debate_id, agent),
+            FOREIGN KEY (debate_id) REFERENCES debates(id) ON DELETE CASCADE
+        );
+        INSERT INTO debates(id, topic, status, paused, step_mode, max_rounds, created_at)
+        VALUES (1, 'v2 konusu', 'closed', 0, 1, 4, '2026-01-01T00:00:00Z');
+        PRAGMA user_version = 2;
+        """
+    )
+    ham.commit()
+    ham.close()
+
+    g = db.kullanici_gorunumu(1, yol=yol)
+    assert g["topic"] == "v2 konusu"
+    assert g["step_mode"] == 1
+    assert g["context"] == ""
+    assert g["context_files"] == []
+    assert g["template"] == ""
+    assert g["decision_note"] == ""
+    assert g["decision_at"] is None
+
+    with db._oku(yol) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SEMA_SURUMU
+        sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
+        assert {"context", "context_files", "template", "decision_note", "decision_at"} <= sutunlar
+
+
+def test_tartisma_ac_baglam_sablon_dosya_ve_kisitlar(yol):
+    did = db.tartisma_ac(
+        "Veri deposu seçimi",
+        max_rounds=3,
+        step_mode=True,
+        context="  Tek sunucuda çalışan yerel araç.  ",
+        context_files=["  masa/db.py ", "docs/DECISIONS.md"],
+        template="architecture",
+        constraints=[" Sıfır dış bağımlılık ", "Windows uyumlu olmalı"],
+        yol=yol,
+    )
+
+    gorunum = db.kullanici_gorunumu(did, yol=yol)
+    assert gorunum["context"] == "Tek sunucuda çalışan yerel araç."
+    assert gorunum["context_files"] == ["masa/db.py", "docs/DECISIONS.md"]
+    assert gorunum["template"] == "architecture"
+    assert gorunum["decision_note"] == ""
+    assert gorunum["decision_at"] is None
+    assert [m["kind"] for m in gorunum["messages"]] == ["constraint", "constraint"]
+    assert [m["body"]["text"] for m in gorunum["messages"]] == [
+        "Sıfır dış bağımlılık",
+        "Windows uyumlu olmalı",
+    ]
+
+    # Ajan görünümleri: durum() hem tur kuralını (template) hem tartışma şablonunu + bağlamı verir.
+    d = db.durum(did, "claude", yol=yol)
+    assert d["template"] == db.SABLONLAR["submit_proposal"]
+    assert d["debate_template"] == "architecture"
+    assert d["debate_template_guidance"] == db.TARTISMA_SABLONLARI["architecture"]["guidance"]
+    assert d["context"] == "Tek sunucuda çalışan yerel araç."
+    assert d["context_files"] == ["masa/db.py", "docs/DECISIONS.md"]
+    assert [c["text"] for c in d["constraints"]] == ["Sıfır dış bağımlılık", "Windows uyumlu olmalı"]
+
+    g = db.gecmis(did, "claude", yol=yol)
+    assert g["template"] == "architecture"
+    assert g["context"] == "Tek sunucuda çalışan yerel araç."
+    assert g["context_files"] == ["masa/db.py", "docs/DECISIONS.md"]
+
+    aktif = db.aktif_tartismalar(yol=yol)
+    assert aktif[0]["context_files"] == ["masa/db.py", "docs/DECISIONS.md"]
+    assert db.tartismalar(yol=yol)[0]["template"] == "architecture"
+
+    # Tüm bilinen şablonlar kabul edilir.
+    for sablon in ("", "architecture", "critique", "tradeoff"):
+        tid = db.tartisma_ac(f"konu-{sablon}", template=sablon, yol=yol)
+        assert db.kullanici_gorunumu(tid, yol=yol)["template"] == sablon
+
+
+def test_tartisma_ac_dogrulama_hatalari(yol):
+    with pytest.raises(db.MasaHatasi, match="template"):
+        db.tartisma_ac("konu", template="unknown", yol=yol)
+    with pytest.raises(db.MasaHatasi, match="template"):
+        db.tartisma_ac("konu", template=123, yol=yol)  # type: ignore[arg-type]
+    with pytest.raises(db.MasaHatasi, match="context"):
+        db.tartisma_ac("konu", context=123, yol=yol)  # type: ignore[arg-type]
+    with pytest.raises(db.MasaHatasi, match="context_files"):
+        db.tartisma_ac("konu", context_files=["ok.py", ""], yol=yol)
+    with pytest.raises(db.MasaHatasi, match="context_files"):
+        db.tartisma_ac("konu", context_files="masa/db.py", yol=yol)  # type: ignore[arg-type]
+    with pytest.raises(db.MasaHatasi, match="constraints"):
+        db.tartisma_ac("konu", constraints=["  "], yol=yol)
+
+
+def test_final_oner_eski_ve_yapisal_uc_parca(yol):
+    # 1. Yalnızca yapısal alanlar verilince content otomatik sentezlenir.
+    did = db.tartisma_ac("konu", max_rounds=2, yol=yol)
+    _kor_tur(yol, did)
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+
+    c = _bekle(yol, did, "claude")
+    mid = db.final_oner(
+        did,
+        "claude",
+        c["next_after"],
+        agreed=["SQLite WAL modu kalsın"],
+        disagreements=["Polling mi SSE mi"],
+        user_decisions=["Tarayıcı destek hedefi"],
+        yol=yol,
+    )
+    govde = next(m for m in db.kullanici_gorunumu(did, yol=yol)["messages"] if m["id"] == mid)["body"]
+    assert govde["agreed"] == ["SQLite WAL modu kalsın"]
+    assert govde["disagreements"] == ["Polling mi SSE mi"]
+    assert govde["user_decisions"] == ["Tarayıcı destek hedefi"]
+    assert "## Agreed" in govde["content"] and "SQLite WAL modu kalsın" in govde["content"]
+    assert "## Disagreements" in govde["content"] and "Polling mi SSE mi" in govde["content"]
+    assert "## User Decisions" in govde["content"] and "Tarayıcı destek hedefi" in govde["content"]
+
+    # 2. Hem açık content hem yapısal alanlar verilince ikisi de korunur.
+    did2 = db.tartisma_ac("konu 2", max_rounds=2, yol=yol)
+    _kor_tur(yol, did2)
+    _konus(yol, did2, "claude")
+    _konus(yol, did2, "gemini")
+    c2 = _bekle(yol, did2, "claude")
+    mid2 = db.final_oner(
+        did2,
+        "claude",
+        c2["next_after"],
+        "Özel özet metni",
+        agreed=["Madde A"],
+        yol=yol,
+    )
+    govde2 = next(m for m in db.kullanici_gorunumu(did2, yol=yol)["messages"] if m["id"] == mid2)["body"]
+    assert govde2 == {
+        "content": "Özel özet metni",
+        "agreed": ["Madde A"],
+        "disagreements": [],
+        "user_decisions": [],
+    }
+
+    # 3. Eski biçim (yalnızca content) geriye uyumlu kalır.
+    did3 = db.tartisma_ac("konu 3", max_rounds=2, yol=yol)
+    _kor_tur(yol, did3)
+    _konus(yol, did3, "claude")
+    _konus(yol, did3, "gemini")
+    c3 = _bekle(yol, did3, "claude")
+
+    # Boş içerik ve boş listeler reddedilir.
+    with pytest.raises(db.MasaHatasi):
+        db.final_oner(did3, "claude", c3["next_after"], "", yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.final_oner(did3, "claude", c3["next_after"], "", agreed=[], disagreements=[], user_decisions=[], yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.final_oner(did3, "claude", c3["next_after"], agreed=[""], yol=yol)
+    with pytest.raises(db.MasaHatasi):
+        db.final_oner(did3, "claude", c3["next_after"], 123, yol=yol)  # type: ignore[arg-type]
+
+    mid3 = db.final_oner(did3, "claude", c3["next_after"], "Klasik özet", yol=yol)
+    govde3 = next(m for m in db.kullanici_gorunumu(did3, yol=yol)["messages"] if m["id"] == mid3)["body"]
+    assert govde3 == {"content": "Klasik özet"}
+
+
+def test_karar_notu_yaz_yalnizca_bitmis_tartismada_calisir(yol):
+    iso_utc = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    with pytest.raises(db.MasaHatasi, match="Debate not found"):
+        db.karar_notu_yaz(999, "not", yol=yol)
+
+    did = db.tartisma_ac("konu", max_rounds=2, yol=yol)
+    # blind
+    with pytest.raises(db.MasaHatasi, match="finished"):
+        db.karar_notu_yaz(did, "erken not", yol=yol)
+    # debating
+    _kor_tur(yol, did)
+    with pytest.raises(db.MasaHatasi, match="finished"):
+        db.karar_notu_yaz(did, "erken not", yol=yol)
+    # final_proposed
+    _konus(yol, did, "claude")
+    _konus(yol, did, "gemini")
+    db.final_oner(did, "claude", _bekle(yol, did, "claude")["next_after"], "özet", yol=yol)
+    with pytest.raises(db.MasaHatasi, match="finished"):
+        db.karar_notu_yaz(did, "erken not", yol=yol)
+
+    # closed -> yazılabilir
+    db.final_yanitla(did, "gemini", _bekle(yol, did, "gemini")["next_after"], True, yol=yol)
+    sonuc = db.karar_notu_yaz(did, "  Öneri A seçildi.  ", yol=yol)
+    assert sonuc["debate_id"] == did
+    assert sonuc["decision_note"] == "Öneri A seçildi."
+    assert iso_utc.match(sonuc["decision_at"])
+
+    gorunum = db.kullanici_gorunumu(did, yol=yol)
+    assert gorunum["decision_note"] == "Öneri A seçildi."
+    assert gorunum["decision_at"] == sonuc["decision_at"]
+    assert db.gecmis(did, "claude", yol=yol)["decision_note"] == "Öneri A seçildi."
+
+    # Boş string ile temizlenir
+    temiz = db.karar_notu_yaz(did, "   ", yol=yol)
+    assert temiz == {"debate_id": did, "decision_note": "", "decision_at": None}
+    assert db.kullanici_gorunumu(did, yol=yol)["decision_at"] is None
+
+    # unresolved -> yazılabilir
+    did2 = db.tartisma_ac("kapanan", yol=yol)
+    db.kapat(did2, yol=yol)
+    sonuc2 = db.karar_notu_yaz(did2, "Manuel karar", yol=yol)
+    assert sonuc2["decision_note"] == "Manuel karar" and iso_utc.match(sonuc2["decision_at"])
+
+    # Geçersiz tip reddedilir
+    with pytest.raises(db.MasaHatasi, match="string"):
+        db.karar_notu_yaz(did2, 42, yol=yol)  # type: ignore[arg-type]
+
+
+def test_sema_v3_check_kisitli_migrasyon_ve_ozel_koltuk(yol):
+    # Gerçekçi v3 DB: claude/gemini CHECK kısıtları, mevcut mesajlar (reply_to dahil) ve presence satırları.
+    ham = sqlite3.connect(yol)
+    ham.executescript(
+        """
+        CREATE TABLE debates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic TEXT NOT NULL,
+            status TEXT NOT NULL,
+            paused INTEGER NOT NULL DEFAULT 0,
+            step_mode INTEGER NOT NULL DEFAULT 0,
+            max_rounds INTEGER NOT NULL,
+            context TEXT NOT NULL DEFAULT '',
+            context_files TEXT NOT NULL DEFAULT '[]',
+            template TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            decision_at TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            debate_id INTEGER NOT NULL REFERENCES debates(id),
+            sender TEXT NOT NULL CHECK(sender IN ('user', 'claude', 'gemini')),
+            kind TEXT NOT NULL,
+            body TEXT NOT NULL,
+            reply_to INTEGER REFERENCES messages(id),
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX messages_debate ON messages(debate_id, id);
+        CREATE TABLE presence (
+            debate_id INTEGER NOT NULL,
+            agent TEXT NOT NULL CHECK(agent IN ('claude', 'gemini')),
+            last_seen_id INTEGER NOT NULL DEFAULT 0,
+            heartbeat_at TEXT,
+            PRIMARY KEY (debate_id, agent),
+            FOREIGN KEY (debate_id) REFERENCES debates(id) ON DELETE CASCADE
+        );
+        INSERT INTO debates(id, topic, status, paused, step_mode, max_rounds, created_at)
+        VALUES (1, 'v3 konusu', 'debating', 0, 0, 4, '2026-01-01T00:00:00Z');
+        INSERT INTO messages(id, debate_id, sender, kind, body, reply_to, created_at)
+        VALUES
+            (10, 1, 'claude', 'proposal', '{"proposal":"A","assumptions":"a","risks":"r","falsification":"f","sources":[]}', NULL, '2026-01-01T00:01:00Z'),
+            (11, 1, 'gemini', 'proposal', '{"proposal":"B","assumptions":"a","risks":"r","falsification":"f","sources":[]}', NULL, '2026-01-01T00:02:00Z'),
+            (12, 1, 'user', 'objection', '{"text":"neden A?"}', 10, '2026-01-01T00:03:00Z');
+        INSERT INTO presence(debate_id, agent, last_seen_id, heartbeat_at)
+        VALUES
+            (1, 'claude', 10, '2026-01-01T00:01:00Z'),
+            (1, 'gemini', 11, '2026-01-01T00:02:00Z');
+        PRAGMA user_version = 3;
+        """
+    )
+    ham.commit()
+    ham.close()
+
+    g = db.kullanici_gorunumu(1, yol=yol)
+    assert g["topic"] == "v3 konusu"
+    assert g["seats"] == ["claude", "gemini"]
+    assert g["seat_a"] == "claude" and g["seat_b"] == "gemini"
+    assert [m["id"] for m in g["messages"]] == [10, 11, 12]
+    assert g["messages"][2]["reply_to"] == 10
+    assert g["messages"][0]["created_at"] == "2026-01-01T00:01:00Z"
+    assert g["agents"]["claude"]["heartbeat_at"] == "2026-01-01T00:01:00Z"
+    assert g["agents"]["gemini"]["heartbeat_at"] == "2026-01-01T00:02:00Z"
+
+    with db._oku(yol) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SEMA_SURUMU
+        assert db.SEMA_SURUMU == 4
+        sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
+        assert {"seat_a", "seat_b"} <= sutunlar
+        idx = [r["name"] for r in conn.execute("PRAGMA index_list(messages)")]
+        assert "messages_debate" in idx
+        msg_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+        ).fetchone()["sql"]
+        pres_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'presence'"
+        ).fetchone()["sql"]
+        assert "CHECK" not in msg_sql.upper()
+        assert "CHECK" not in pres_sql.upper()
+
+    # Aynı migre edilmiş veritabanında özel koltuklu tartışma sorunsuz çalışmalı.
+    did2 = db.tartisma_ac("ozel konu", seats=("codex", "deepseek"), yol=yol)
+    db.nabiz(did2, "codex", yol=yol)
+    mid = db.oneri_gonder(did2, "codex", 0, ONERI, yol=yol)
+    assert mid > 12
+    assert db.kullanici_gorunumu(did2, yol=yol)["seats"] == ["codex", "deepseek"]
+
+
+def test_ozel_koltuk_tam_yasam_dongusu(yol):
+    did = db.tartisma_ac(
+        "Mimari seçim",
+        max_rounds=3,
+        seats=("codex", "deepseek"),
+        constraints=["No vendor lock-in"],
+        yol=yol,
+    )
+
+    assert db.tartismalar(yol=yol)[0]["seats"] == ["codex", "deepseek"]
+    assert db.aktif_tartismalar(yol=yol)[0]["seats"] == ["codex", "deepseek"]
+    gorunum = db.kullanici_gorunumu(did, yol=yol)
+    assert gorunum["seats"] == ["codex", "deepseek"]
+    assert set(gorunum["agents"]) == {"codex", "deepseek"}
+    assert set(gorunum["pending"]) == {"codex", "deepseek"}
+
+    c0 = _bekle(yol, did, "codex")
+    assert c0["seats"] == ["codex", "deepseek"]
+    assert c0["action"] == "submit_proposal"
+    assert db.gecmis(did, "codex", yol=yol)["seats"] == ["codex", "deepseek"]
+
+    # Kör tur: codex yazar, deepseek göremez; deepseek yazınca ikisi de görür.
+    db.oneri_gonder(did, "codex", c0["next_after"], ONERI, yol=yol)
+    d0 = _bekle(yol, did, "deepseek")
+    assert not any(m["kind"] == "proposal" for m in d0["messages"])
+    db.oneri_gonder(did, "deepseek", d0["next_after"], ONERI, yol=yol)
+
+    d1 = _bekle(yol, did, "deepseek", d0["next_after"])
+    assert any(m["kind"] == "proposal" and m["from"] == "codex" for m in d1["messages"])
+
+    # 2. tur: codex -> deepseek
+    c1 = _bekle(yol, did, "codex")
+    assert c1["action"] == "post_argument"
+    arg_codex = db.arguman_gonder(did, "codex", c1["next_after"], "Codex arg", "kismen", yol=yol)
+
+    # Moderatör itirazı: codex'e itiraz deepseek'i kilitler.
+    itiraz = db.moderator_yaz(did, "objection", "Kanıt nerede?", reply_to=arg_codex, yol=yol)
+    assert db.kullanici_gorunumu(did, yol=yol)["pending"] == {"codex": [itiraz], "deepseek": []}
+    assert _bekle(yol, did, "deepseek")["action"] is None
+    db.moderatore_yanit(did, "codex", _bekle(yol, did, "codex")["next_after"], itiraz, "Benchmark eklendi", yol=yol)
+
+    # Deepseek 2. tur argümanını yazar.
+    d2 = _bekle(yol, did, "deepseek")
+    assert d2["action"] == "post_argument"
+    db.arguman_gonder(did, "deepseek", d2["next_after"], "Deepseek arg", "karsiyim", yol=yol)
+
+    # Moderatör sorusu: ikisi de yanıtlamalı.
+    soru = db.moderator_yaz(did, "question", "Maliyet?", yol=yol)
+    assert db.kullanici_gorunumu(did, yol=yol)["pending"] == {"codex": [soru], "deepseek": [soru]}
+    db.moderatore_yanit(did, "codex", soru, soru, "Düşük", yol=yol)
+    assert _bekle(yol, did, "codex")["action"] is None
+    db.moderatore_yanit(did, "deepseek", soru, soru, "Orta", yol=yol)
+
+    # Moderatör kısıtı
+    db.moderator_yaz(did, "constraint", "RAM < 512MB", yol=yol)
+    c_final = _bekle(yol, did, "codex")
+    assert len(c_final["constraints"]) == 2
+    assert c_final["can_finalize"] is True
+
+    # 3. turda 3 parçalı erken final -> deepseek reddeder -> debating devam eder.
+    db.final_oner(
+        did,
+        "codex",
+        c_final["next_after"],
+        agreed=["Modüler yapı"],
+        disagreements=["Önbellek katmanı"],
+        user_decisions=["Bütçe limiti"],
+        yol=yol,
+    )
+    d_resp = _bekle(yol, did, "deepseek")
+    assert d_resp["action"] == "respond_final"
+    assert db.final_yanitla(did, "deepseek", d_resp["next_after"], False, "Önbellek çözülmedi", yol=yol) == "debating"
+
+    # Deepseek 3. tur argümanını yazar, sonra codex zorunlu final önerir, deepseek onaylar.
+    d_arg = _bekle(yol, did, "deepseek")
+    assert d_arg["action"] == "post_argument"
+    db.arguman_gonder(did, "deepseek", d_arg["next_after"], "Son karşı argüman", "kismen", yol=yol)
+
+    c_final2 = _bekle(yol, did, "codex")
+    assert c_final2["action"] == "propose_final"
+    db.final_oner(
+        did,
+        "codex",
+        c_final2["next_after"],
+        agreed=["Modüler yapı", "Basit önbellek"],
+        disagreements=[],
+        user_decisions=["Yayın tarihi"],
+        yol=yol,
+    )
+    d_resp2 = _bekle(yol, did, "deepseek")
+    assert db.final_yanitla(did, "deepseek", d_resp2["next_after"], True, yol=yol) == "closed"
+
+    not_sonuc = db.karar_notu_yaz(did, "Modüler + basit önbellek seçildi.", yol=yol)
+    assert not_sonuc["decision_note"] == "Modüler + basit önbellek seçildi."
+    assert db.kullanici_gorunumu(did, yol=yol)["status"] == "closed"
+
+
+def test_koltuk_ve_kimlik_dogrulama_hatalari(yol):
+    assert db.VARSAYILAN_KOLTUKLAR == ("claude", "gemini")
+    assert db.AJANLAR == db.VARSAYILAN_KOLTUKLAR
+    assert db.koltuklari_dogrula(None) == ("claude", "gemini")
+    assert db.koltuklari_dogrula(["codex", "gpt-5_mini"]) == ("codex", "gpt-5_mini")
+    assert db.kimlik_dogrula(" codex ") == "codex"
+    assert db.kimlik_dogrula("a" * 32) == "a" * 32
+
+    for gecersiz in (
+        "",
+        "   ",
+        None,
+        123,
+        "Claude",
+        "my bot",
+        "a.b",
+        "a/b",
+        "@bot",
+        "1bot",
+        "-bot",
+        "_bot",
+        "a" * 33,
+        "user",
+        "moderator",
+        "all",
+        "system",
+    ):
+        with pytest.raises(db.MasaHatasi):
+            db.kimlik_dogrula(gecersiz)  # type: ignore[arg-type]
+
+    for gecersiz_koltuk in (
+        ("codex", "codex"),
+        ["claude"],
+        ["a", "b", "c"],
+        [],
+        "ab",
+        123,
+        ("codex", "user"),
+        ("moderator", "deepseek"),
+        ("Codex", "deepseek"),
+    ):
+        with pytest.raises(db.MasaHatasi):
+            db.tartisma_ac("konu", seats=gecersiz_koltuk, yol=yol)  # type: ignore[arg-type]
+
+    # Katılımcı olmayan ajan okuma ve yazma yapamaz; hata gerçek koltukları belirtir.
+    did = db.tartisma_ac("konu", seats=("codex", "deepseek"), yol=yol)
+    for yabanci in ("claude", "gemini", "other"):
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.durum(did, yabanci, yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.gecmis(did, yabanci, yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.nabiz(did, yabanci, yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.oneri_gonder(did, yabanci, 0, ONERI, yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.arguman_gonder(did, yabanci, 0, "x", "kismen", yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.final_oner(did, yabanci, 0, "özet", yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.final_yanitla(did, yabanci, 0, True, yol=yol)
+        with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
+            db.moderatore_yanit(did, yabanci, 0, 1, "yanıt", yol=yol)

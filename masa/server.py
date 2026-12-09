@@ -14,7 +14,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from mcp.server.mcpserver import MCPServer
 
-from . import db
+from . import db, mcp_app
 
 Tutum = Literal["katiliyorum", "kismen", "karsiyim"]
 
@@ -26,7 +26,7 @@ class Kaynak(TypedDict):
 
 KURALLAR = """Sen bu tartışmada {kimlik} kimliğindesin. `debate` komutlarına her zaman --identity {kimlik} ekle.
 
-Tartışma Masası: Claude ve Gemini aynı konuda önce kör öneri verir, sonra tartışır. Kullanıcı moderatördür.
+Tartışma Masası: İki ajan aynı konuda önce kör öneri verir, sonra tartışır. Kullanıcı moderatördür.
 
 Akış:
 1. Kullanıcı "join the debate" ya da "tartışmaya katıl" derse `debate wait --identity {kimlik}` komutunu ARKA PLANDA çalıştır ve turunu bitir.
@@ -103,9 +103,31 @@ def post_argument(
     )})
 
 
-def propose_final(debate_id: int, last_seen_id: int, content: str) -> str:
-    """3 bölümlü final özeti: Ortak karar / Kalan anlaşmazlıklar / Kullanıcının karar vermesi gerekenler."""
-    return _calistir(lambda: {"message_id": db.final_oner(debate_id, _kimlik(), last_seen_id, content)})
+def propose_final(
+    debate_id: int,
+    last_seen_id: int,
+    content: str = "",
+    agreed: list[str] | None = None,
+    disagreements: list[str] | None = None,
+    user_decisions: list[str] | None = None,
+) -> str:
+    """3 bölümlü final özeti: Ortak karar / Kalan anlaşmazlıklar / Kullanıcının karar vermesi gerekenler.
+
+    Yapısal olarak `agreed`, `disagreements` ve `user_decisions` madde listelerini gönderebilir
+    ve/veya `content` ile özet metin verebilirsin (en az biri dolu olmalıdır)."""
+    return _calistir(
+        lambda: {
+            "message_id": db.final_oner(
+                debate_id,
+                _kimlik(),
+                last_seen_id,
+                content,
+                agreed=agreed,
+                disagreements=disagreements,
+                user_decisions=user_decisions,
+            )
+        }
+    )
 
 
 def respond_final(debate_id: int, last_seen_id: int, approve: bool, note: str = "") -> str:
@@ -129,13 +151,15 @@ def sunucu_olustur(kimlik: str | None = None) -> MCPServer:
         moderator_reply,
     ):
         sunucu.add_tool(arac)
+    mcp_app.mcp_app_kaydet(sunucu)
     return sunucu
 
 
 def main() -> None:
-    kimlik = _kimlik()
-    if kimlik not in db.AJANLAR:
-        print("DEBATE_IDENTITY must be 'claude' or 'gemini'.", file=sys.stderr)
+    try:
+        kimlik = db.kimlik_dogrula(_kimlik())
+    except db.MasaHatasi as e:
+        print(f"Invalid DEBATE_IDENTITY: {e}", file=sys.stderr)
         sys.exit(1)
     sunucu_olustur(kimlik).run()
 

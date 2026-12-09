@@ -242,7 +242,7 @@ def test_kimlik_okuma_ve_zorunluluk(monkeypatch):
     assert server._kimlik() == "gemini"
 
 
-@pytest.mark.parametrize("kimlik", ["", "unknown", "user"])
+@pytest.mark.parametrize("kimlik", ["", "user", "moderator", "all", "system", "Bad Name", "123seat"])
 def test_main_gecersiz_kimlikte_cikar(monkeypatch, capsys, kimlik):
     if kimlik:
         monkeypatch.setenv("DEBATE_IDENTITY", kimlik)
@@ -255,21 +255,22 @@ def test_main_gecersiz_kimlikte_cikar(monkeypatch, capsys, kimlik):
     assert "DEBATE_IDENTITY" in capsys.readouterr().err
 
 
-def test_main_gecerli_kimlikte_sunucuyu_baslatir(monkeypatch):
-    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+@pytest.mark.parametrize("kimlik", ["claude", "codex", "deepseek"])
+def test_main_gecerli_kimlikte_sunucuyu_baslatir(monkeypatch, kimlik):
+    monkeypatch.setenv("DEBATE_IDENTITY", kimlik)
     cagrilar: list[str | None] = []
 
     class SahteSunucu:
         def run(self):
             cagrilar.append("run")
 
-    def sahte_olustur(kimlik: str | None = None):
-        cagrilar.append(kimlik)
+    def sahte_olustur(ad: str | None = None):
+        cagrilar.append(ad)
         return SahteSunucu()
 
     monkeypatch.setattr(server, "sunucu_olustur", sahte_olustur)
     server.main()
-    assert cagrilar == ["claude", "run"]
+    assert cagrilar == [kimlik, "run"]
 
 
 @pytest.mark.parametrize("kimlik", ["claude", "gemini"])
@@ -315,6 +316,14 @@ def test_mcp_arac_kaydi_ve_sema_dogrulama(monkeypatch):
         "propose_final",
         "respond_final",
         "moderator_reply",
+        "open_debate_table",
+        "app_list_debates",
+        "app_get_debate",
+        "app_create_debate",
+        "app_moderator_write",
+        "app_debate_action",
+        "app_save_decision",
+        "app_export_debate",
     }
 
     # stance enum şeması
@@ -436,3 +445,136 @@ def test_arac_sqlite_ve_os_hatasini_json_dondurur(monkeypatch):
     monkeypatch.setattr(db, "final_yanitla", bozuk_os)
     r2 = _json(server.respond_final(1, 0, True))
     assert r2 == {"ok": False, "error": "permission denied"}
+
+
+def test_propose_final_yapisal_3_parca_ve_geriye_uyumluluk(monkeypatch):
+    s = server.sunucu_olustur("claude")
+    araclar = {t.name: t for t in asyncio.run(s.list_tools())}
+    sema = araclar["propose_final"].input_schema
+    assert {"agreed", "disagreements", "user_decisions", "content"} <= set(sema["properties"])
+    assert "content" not in sema.get("required", [])
+
+    did = db.tartisma_ac("yapısal final testi", max_rounds=2)
+    oneri = {"proposal": "p", "assumptions": "a", "risks": "r", "falsification": "f"}
+    db.oneri_gonder(did, "claude", 0, oneri)
+    db.oneri_gonder(did, "gemini", 0, oneri)
+    after_c = db.durum(did, "claude")["next_after"]
+    db.arguman_gonder(did, "claude", after_c, "arg1", "kismen")
+    after_g = db.durum(did, "gemini")["next_after"]
+    db.arguman_gonder(did, "gemini", after_g, "arg2", "katiliyorum")
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+    after_c = db.durum(did, "claude")["next_after"]
+
+    # Boş çağrı (ne content ne de yapısal madde) hata döner
+    bos = _cagir(s, "propose_final", {"debate_id": did, "last_seen_id": after_c})
+    assert bos["ok"] is False
+    assert bos["error"]
+
+    # Yapısal 3 parçalı final (content verilmeden)
+    sonuc = _cagir(
+        s,
+        "propose_final",
+        {
+            "debate_id": did,
+            "last_seen_id": after_c,
+            "agreed": ["Ortak madde 1"],
+            "disagreements": ["Anlaşmazlık 1"],
+            "user_decisions": ["Kullanıcı kararı 1"],
+        },
+    )
+    assert sonuc["ok"] is True
+
+    gecmis = db.gecmis(did, "claude")
+    final_m = [m for m in gecmis["messages"] if m["kind"] == "final"][-1]
+    assert final_m["body"]["agreed"] == ["Ortak madde 1"]
+    assert final_m["body"]["disagreements"] == ["Anlaşmazlık 1"]
+    assert final_m["body"]["user_decisions"] == ["Kullanıcı kararı 1"]
+    assert "## Agreed" in final_m["body"]["content"]
+
+
+def test_ozel_koltuklar_mcp_tum_araclar_ve_katilimci_reddi(monkeypatch):
+    did = db.tartisma_ac("özel koltuk MCP", max_rounds=2, seats=("codex", "deepseek"))
+
+    s = server.sunucu_olustur("codex")
+    assert "--identity codex" in (s.instructions or "")
+    assert "Claude ve Gemini" not in (s.instructions or "")
+
+    # Katılımcı olmayan geçerli kimlik (claude) tüm araçlarda net hata alır
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+    red = _json(
+        server.submit_proposal(
+            debate_id=did,
+            last_seen_id=0,
+            proposal="P",
+            assumptions="A",
+            risks="R",
+            falsification="F",
+        )
+    )
+    assert red["ok"] is False
+    assert "not a participant" in red["error"]
+    assert "codex" in red["error"] and "deepseek" in red["error"]
+
+    # codex ve deepseek uçtan uca akış
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    p1 = _json(
+        server.submit_proposal(
+            debate_id=did,
+            last_seen_id=0,
+            proposal="Codex önerisi",
+            assumptions="A1",
+            risks="R1",
+            falsification="F1",
+        )
+    )
+    assert p1["ok"] is True
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "deepseek")
+    p2 = _json(
+        server.submit_proposal(
+            debate_id=did,
+            last_seen_id=0,
+            proposal="Deepseek önerisi",
+            assumptions="A2",
+            risks="R2",
+            falsification="F2",
+        )
+    )
+    assert p2["ok"] is True
+
+    soru = db.moderator_yaz(did, "question", "Performans hedefi?")
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    assert _json(server.moderator_reply(did, soru, soru, "p99 < 50ms"))["ok"] is True
+    monkeypatch.setenv("DEBATE_IDENTITY", "deepseek")
+    assert _json(server.moderator_reply(did, soru, soru, "p99 < 30ms"))["ok"] is True
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+    assert "not a participant" in _json(server.moderator_reply(did, soru, soru, "x"))["error"]
+    assert "not a participant" in _json(server.post_argument(did, soru, "x", "kismen"))["error"]
+    assert "not a participant" in _json(server.propose_final(did, soru, content="x"))["error"]
+    assert "not a participant" in _json(server.respond_final(did, soru, approve=True))["error"]
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    after_a = db.durum(did, "codex")["next_after"]
+    a1 = _json(server.post_argument(did, after_a, "Argüman 1", "kismen", reply_to=p2["message_id"]))
+    assert a1["ok"] is True
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "deepseek")
+    after_b = db.durum(did, "deepseek")["next_after"]
+    a2 = _json(server.post_argument(did, after_b, "Argüman 2", "katiliyorum", reply_to=a1["message_id"]))
+    assert a2["ok"] is True
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    after_a = db.durum(did, "codex")["next_after"]
+    f = _json(server.propose_final(did, after_a, agreed=["Ortak çözüm"]))
+    assert f["ok"] is True
+
+    monkeypatch.setenv("DEBATE_IDENTITY", "deepseek")
+    after_b = db.durum(did, "deepseek")["next_after"]
+    resp = _json(server.respond_final(did, after_b, approve=True, note="Tamam."))
+    assert resp == {"ok": True, "status": "closed"}
+
+    gecmis = db.gecmis(did, "codex")
+    assert gecmis["seats"] == ["codex", "deepseek"]
+    assert gecmis["status"] == "closed"

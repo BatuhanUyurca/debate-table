@@ -1,5 +1,6 @@
 import http.client
 import json
+import re
 import sqlite3
 import threading
 import urllib.error
@@ -31,7 +32,7 @@ def _port(adres: str) -> int:
     return int(adres.rsplit(":", 1)[1])
 
 
-def _istek(url, veri=None, tur="application/json", host=None, ham=None):
+def _istek_tam(url, veri=None, tur="application/json", host=None, ham=None, basliklar=None):
     if ham is not None:
         govde = ham
     elif veri is None:
@@ -43,14 +44,21 @@ def _istek(url, veri=None, tur="application/json", host=None, ham=None):
         r.add_header("Content-Type", tur)
     if host:
         r.add_header("Host", host)
+    for k, v in (basliklar or {}).items():
+        r.add_header(k, v)
     try:
         with OPENER.open(r) as y:
-            return y.status, y.read()
+            return y.status, y.read(), dict(y.headers.items())
     except urllib.error.HTTPError as e:
         try:
-            return e.code, e.read()
+            return e.code, e.read(), dict(e.headers.items())
         finally:
             e.close()
+
+
+def _istek(url, veri=None, tur="application/json", host=None, ham=None):
+    kod, govde, _ = _istek_tam(url, veri=veri, tur=tur, host=host, ham=ham)
+    return kod, govde
 
 
 def test_sayfa_ve_guvenlik_basliklari(adres):
@@ -144,26 +152,35 @@ def test_tartisma_yasam_dongusu_ve_endpointler(adres):
     assert kod == 200
     did = json.loads(govde)["id"]
 
+    iso_utc = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
     liste = json.loads(_istek(adres + "/api/debates")[1])
     assert len(liste) == 1 and liste[0]["id"] == did
+    assert liste[0]["status"] == "blind" and liste[0]["paused"] == 0
+    assert iso_utc.match(liste[0]["created_at"])
 
     db.oneri_gonder(did, "claude", 0, ONERI)
     kod, _ = _istek(f"{adres}/api/debates/{did}/moderator", {"kind": "objection", "text": "yanlış", "reply_to": 1})
     assert kod == 200
     gorunum = json.loads(_istek(f"{adres}/api/debates/{did}")[1])
     assert gorunum["pending"]["claude"] == [2] and gorunum["step_mode"] == 1
+    assert len(gorunum["messages"]) == 2
+    assert all(iso_utc.match(m["created_at"]) for m in gorunum["messages"])
     assert _istek(f"{adres}/api/debates/{did}/moderator", {"kind": "yanlis", "text": "x"})[0] == 400
     assert _istek(f"{adres}/api/debates/{did}/moderator", {"kind": "objection", "text": "x", "reply_to": True})[0] == 400
 
     # pause / resume
     assert _istek(f"{adres}/api/debates/{did}/pause", {})[0] == 200
+    assert json.loads(_istek(adres + "/api/debates")[1])[0]["paused"] == 1
     assert json.loads(_istek(f"{adres}/api/debates/{did}")[1])["paused"] == 1
     assert _istek(f"{adres}/api/debates/{did}/resume", {})[0] == 200
+    assert json.loads(_istek(adres + "/api/debates")[1])[0]["paused"] == 0
     assert json.loads(_istek(f"{adres}/api/debates/{did}")[1])["paused"] == 0
 
     # aktif tartışma silinemez, kapatıldıktan sonra silinir
     assert _istek(f"{adres}/api/debates/{did}/delete", {})[0] == 400
     assert _istek(f"{adres}/api/debates/{did}/close", {})[0] == 200
+    kapali_liste = json.loads(_istek(adres + "/api/debates")[1])
+    assert kapali_liste[0]["status"] == "unresolved" and kapali_liste[0]["paused"] == 0
     assert json.loads(_istek(f"{adres}/api/debates/{did}")[1])["status"] == "unresolved"
     assert _istek(f"{adres}/api/debates/{did}/delete", {})[0] == 200
     assert json.loads(_istek(adres + "/api/debates")[1]) == []
@@ -177,3 +194,233 @@ def test_veritabani_hatasi_500_json_doner(adres, monkeypatch):
     kod, govde = _istek(adres + "/api/debates")
     assert kod == 500
     assert json.loads(govde) == {"error": "Database error"}
+
+
+def test_etag_ve_304_not_modified(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    sunucu = ui.Sunucu(("127.0.0.1", 0), ui.Isleyici)
+    t = threading.Thread(target=sunucu.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+    t.start()
+    adres = f"http://127.0.0.1:{sunucu.server_port}"
+    try:
+        # 1) Liste endpoint'i ETag döner
+        kod, govde, basliklar = _istek_tam(adres + "/api/debates")
+        assert kod == 200 and json.loads(govde) == []
+        etag1 = basliklar.get("ETag")
+        assert etag1 and etag1.startswith('"') and etag1.endswith('"')
+
+        # Eşleşen If-None-Match -> 304, boş gövde, güvenlik başlıkları ve istek_geldi set edilir
+        for inm in (etag1, f"W/{etag1}", f'"baska", {etag1}', f'"baska", W/{etag1}', "*"):
+            sunucu.istek_geldi.clear()
+            kod, govde, b304 = _istek_tam(adres + "/api/debates", basliklar={"If-None-Match": inm})
+            assert kod == 304 and govde == b""
+            assert b304.get("ETag") == etag1
+            assert b304.get("Cache-Control") == "no-store"
+            assert "default-src 'self'" in (b304.get("Content-Security-Policy") or "")
+            assert b304.get("X-Content-Type-Options") == "nosniff"
+            assert sunucu.istek_geldi.is_set()
+
+        # Eşleşmeyen If-None-Match -> 200
+        kod, govde, b200 = _istek_tam(adres + "/api/debates", basliklar={"If-None-Match": '"yanlis"'})
+        assert kod == 200 and b200.get("ETag") == etag1
+
+        # Değişiklik sonrası ETag değişir
+        kod, govde = _istek(adres + "/api/debates", {"topic": "ETag testi"})
+        assert kod == 200
+        did = json.loads(govde)["id"]
+        kod, govde, b_yeni = _istek_tam(adres + "/api/debates", basliklar={"If-None-Match": etag1})
+        assert kod == 200 and len(json.loads(govde)) == 1
+        assert b_yeni.get("ETag") != etag1
+
+        # 2) Detay endpoint'i ETag ve değişiklik sonrası yenilenme
+        kod, govde, bd1 = _istek_tam(f"{adres}/api/debates/{did}")
+        assert kod == 200
+        detay_etag = bd1.get("ETag")
+        assert detay_etag and detay_etag.startswith('"') and detay_etag.endswith('"')
+
+        kod, govde, bd304 = _istek_tam(f"{adres}/api/debates/{did}", basliklar={"If-None-Match": detay_etag})
+        assert kod == 304 and govde == b"" and bd304.get("ETag") == detay_etag
+
+        assert _istek(f"{adres}/api/debates/{did}/moderator", {"kind": "question", "text": "Neden?"})[0] == 200
+        kod, govde, bd2 = _istek_tam(f"{adres}/api/debates/{did}", basliklar={"If-None-Match": detay_etag})
+        assert kod == 200 and bd2.get("ETag") != detay_etag
+    finally:
+        sunucu.shutdown()
+        t.join(timeout=5)
+        sunucu.server_close()
+
+
+def test_templates_ve_baglamla_tartisma_acma(adres):
+    kod, govde = _istek(adres + "/api/templates")
+    assert kod == 200
+    sablonlar = json.loads(govde)
+    assert set(sablonlar) == set(db.TARTISMA_SABLONLARI)
+    assert sablonlar["architecture"]["label_en"] == "Architecture Decision"
+
+    kod, govde = _istek(
+        adres + "/api/debates",
+        {
+            "topic": "Cache katmanı seçimi",
+            "max_rounds": 4,
+            "template": "architecture",
+            "context": "Mevcut servis tek düğümde çalışıyor.",
+            "context_files": ["masa/db.py", "masa/ui.py"],
+            "constraints": ["Ek dış bağımlılık yok", "127.0.0.1 zorunlu"],
+        },
+    )
+    assert kod == 200
+    did = json.loads(govde)["id"]
+
+    liste = json.loads(_istek(adres + "/api/debates")[1])
+    assert liste[0]["template"] == "architecture"
+
+    detay = json.loads(_istek(f"{adres}/api/debates/{did}")[1])
+    assert detay["template"] == "architecture"
+    assert detay["context"] == "Mevcut servis tek düğümde çalışıyor."
+    assert detay["context_files"] == ["masa/db.py", "masa/ui.py"]
+    kisitlar = [m["body"]["text"] for m in detay["messages"] if m["kind"] == "constraint"]
+    assert kisitlar == ["Ek dış bağımlılık yok", "127.0.0.1 zorunlu"]
+
+
+def test_tartisma_acma_gecersiz_alan_tipleri_400_doner(adres):
+    gecersizler = [
+        {"topic": "x", "context": 123},
+        {"topic": "x", "template": 123},
+        {"topic": "x", "template": "bilinmeyen"},
+        {"topic": "x", "context_files": "masa/db.py"},
+        {"topic": "x", "context_files": [123]},
+        {"topic": "x", "context_files": ["   "]},
+        {"topic": "x", "constraints": "tek kisit"},
+        {"topic": "x", "constraints": [True]},
+        {"topic": "x", "constraints": [""]},
+    ]
+    for yuk in gecersizler:
+        kod, govde = _istek(adres + "/api/debates", yuk)
+        assert kod == 400, f"{yuk!r} için 400 bekleniyordu, {kod} geldi: {govde}"
+
+
+def test_karar_notu_endpointi(adres):
+    did = json.loads(_istek(adres + "/api/debates", {"topic": "Karar testi"})[1])["id"]
+
+    # Aktif tartışmada karar notu yazılamaz
+    assert _istek(f"{adres}/api/debates/{did}/decision", {"note": "Erken karar"})[0] == 400
+    # Olmayan tartışmada 400
+    assert _istek(f"{adres}/api/debates/9999/decision", {"note": "Yok"})[0] == 400
+    # Güvenlik: yabancı Host ve JSON dışı içerik reddedilir
+    assert _istek(f"{adres}/api/debates/{did}/decision", {"note": "x"}, host="kotu.example")[0] == 403
+    assert _istek(f"{adres}/api/debates/{did}/decision", {"note": "x"}, tur="text/plain")[0] == 415
+
+    # Tartışmayı kapat
+    assert _istek(f"{adres}/api/debates/{did}/close", {})[0] == 200
+
+    # Hatalı tipler -> 400
+    for yuk in ({}, {"note": None}, {"note": 42}, {"note": ["a"]}):
+        kod, _ = _istek(f"{adres}/api/debates/{did}/decision", yuk)
+        assert kod == 400
+
+    # Geçerli karar notu yazma + ETag değişimi
+    _, _, b_once = _istek_tam(f"{adres}/api/debates/{did}")
+    kod, govde = _istek(f"{adres}/api/debates/{did}/decision", {"note": "  SQLite ile devam ediyoruz.  "})
+    assert kod == 200
+    sonuc = json.loads(govde)
+    assert sonuc["debate_id"] == did
+    assert sonuc["decision_note"] == "SQLite ile devam ediyoruz."
+    assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", sonuc["decision_at"])
+
+    kod, govde, b_sonra = _istek_tam(
+        f"{adres}/api/debates/{did}", basliklar={"If-None-Match": b_once["ETag"]}
+    )
+    assert kod == 200 and b_sonra["ETag"] != b_once["ETag"]
+    detay = json.loads(govde)
+    assert detay["decision_note"] == "SQLite ile devam ediyoruz."
+    assert detay["decision_at"] == sonuc["decision_at"]
+
+    # Boş string notu temizler
+    kod, govde = _istek(f"{adres}/api/debates/{did}/decision", {"note": "   "})
+    assert kod == 200
+    assert json.loads(govde) == {"debate_id": did, "decision_note": "", "decision_at": None}
+
+
+def test_ozel_koltuklarla_tartisma_acma_ve_okuma(adres):
+    # Varsayılan koltuklar (seats yok veya None)
+    kod, govde = _istek(adres + "/api/debates", {"topic": "Varsayılan koltuklar"})
+    assert kod == 200
+    did_varsayilan = json.loads(govde)["id"]
+    kod, govde = _istek(adres + "/api/debates", {"topic": "Null koltuklar", "seats": None})
+    assert kod == 200
+    did_null = json.loads(govde)["id"]
+
+    # Özel koltuklar (başta/sonda boşluklar trim edilir)
+    kod, govde = _istek(
+        adres + "/api/debates",
+        {"topic": "Özel koltuklar", "seats": [" codex ", "opus"]},
+    )
+    assert kod == 200
+    did_ozel = json.loads(govde)["id"]
+
+    kod, govde, basliklar = _istek_tam(adres + "/api/debates")
+    assert kod == 200 and basliklar.get("ETag")
+    liste = {d["id"]: d for d in json.loads(govde)}
+    assert liste[did_varsayilan]["seats"] == ["claude", "gemini"]
+    assert liste[did_null]["seats"] == ["claude", "gemini"]
+    assert liste[did_ozel]["seats"] == ["codex", "opus"]
+
+    # ETag 304 list endpoint'inde de çalışır
+    kod304, govde304, _ = _istek_tam(adres + "/api/debates", basliklar={"If-None-Match": basliklar["ETag"]})
+    assert kod304 == 304 and govde304 == b""
+
+    # Detay endpoint'i seats, agents ve pending alanlarını özel koltuklarla döner
+    kod, govde, b_detay = _istek_tam(f"{adres}/api/debates/{did_ozel}")
+    assert kod == 200 and b_detay.get("ETag")
+    detay = json.loads(govde)
+    assert detay["seats"] == ["codex", "opus"]
+    assert set(detay["agents"]) == {"codex", "opus"}
+    assert detay["pending"] == {"codex": [], "opus": []}
+
+    kod304, govde304, _ = _istek_tam(
+        f"{adres}/api/debates/{did_ozel}", basliklar={"If-None-Match": b_detay["ETag"]}
+    )
+    assert kod304 == 304 and govde304 == b""
+
+    # Özel koltuktan mesaj + moderatör itirazı sonrası ETag yenilenir
+    db.oneri_gonder(did_ozel, "codex", 0, ONERI)
+    assert _istek(
+        f"{adres}/api/debates/{did_ozel}/moderator",
+        {"kind": "objection", "text": "eksik", "reply_to": 1},
+    )[0] == 200
+    kod, govde, b_yeni = _istek_tam(
+        f"{adres}/api/debates/{did_ozel}", basliklar={"If-None-Match": b_detay["ETag"]}
+    )
+    assert kod == 200 and b_yeni.get("ETag") != b_detay["ETag"]
+    guncel = json.loads(govde)
+    assert guncel["seats"] == ["codex", "opus"]
+    assert guncel["pending"]["codex"] == [2]
+
+
+def test_gecersiz_koltuklar_400_doner(adres):
+    gecersizler = [
+        "codex,opus",
+        123,
+        True,
+        {"a": "codex", "b": "opus"},
+        [1, 2],
+        ["codex", None],
+        ["codex", True],
+        [],
+        ["codex"],
+        ["codex", "opus", "gemini"],
+        ["codex", "codex"],
+        ["codex", " codex "],
+        ["user", "codex"],
+        ["codex", "moderator"],
+        ["all", "codex"],
+        ["system", "codex"],
+        ["Codex", "opus"],
+        ["", "opus"],
+        ["1abc", "opus"],
+        ["bad name", "opus"],
+    ]
+    for seats in gecersizler:
+        kod, govde = _istek(adres + "/api/debates", {"topic": "Koltuk testi", "seats": seats})
+        assert kod == 400, f"seats={seats!r} için 400 bekleniyordu, {kod} geldi: {govde}"
+        assert "error" in json.loads(govde)

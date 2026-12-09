@@ -8,19 +8,42 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-AJANLAR = ("claude", "gemini")
+VARSAYILAN_KOLTUKLAR = ("claude", "gemini")
+AJANLAR = VARSAYILAN_KOLTUKLAR
+YASAKLI_KIMLIKLER = frozenset({"user", "moderator", "all", "system"})
+_KIMLIK_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 MAX_MESAJ_BAYT = 8192
 VARSAYILAN_TUR = 4
 
 ONERI_ALANLARI = ("proposal", "assumptions", "risks", "falsification")
 TUTUMLAR = ("katiliyorum", "kismen", "karsiyim")
 MODERATOR_TURLERI = ("question", "objection", "constraint")
+
+# Tartışma açılış şablonları (boş string = şablonsuz serbest tartışma).
+TARTISMA_SABLONLARI: dict[str, dict[str, str]] = {
+    "architecture": {
+        "label_en": "Architecture Decision",
+        "label_tr": "Mimari Karar",
+        "guidance": "Compare architectural options on maintainability, operational cost, migration path, and reversibility.",
+    },
+    "critique": {
+        "label_en": "Design Critique",
+        "label_tr": "Tasarım Eleştirisi",
+        "guidance": "Evaluate the proposed design for hidden assumptions, edge cases, failure modes, and simpler alternatives.",
+    },
+    "tradeoff": {
+        "label_en": "Trade-off Analysis",
+        "label_tr": "Trade-off",
+        "guidance": "Make trade-offs explicit across latency, complexity, cost, and team velocity; state what each option sacrifices.",
+    },
+}
 
 # Her `debate wait` çıktısında o turun kuralı tekrar verilir (context sıkışmasına karşı).
 SABLONLAR = {
@@ -57,7 +80,7 @@ def db_yolu() -> Path:
     return Path(yol) if yol else Path.home() / ".tartisma-masasi" / "masa.db"
 
 
-SEMA_SURUMU = 2
+SEMA_SURUMU = 4
 
 SEMA_DEYIMLERI = (
     """CREATE TABLE IF NOT EXISTS debates (
@@ -67,12 +90,19 @@ SEMA_DEYIMLERI = (
         paused INTEGER NOT NULL DEFAULT 0,
         step_mode INTEGER NOT NULL DEFAULT 0,  -- 1: her tur sonunda duraklar, kullanıcı devam ettirir
         max_rounds INTEGER NOT NULL,
+        seat_a TEXT NOT NULL DEFAULT 'claude',
+        seat_b TEXT NOT NULL DEFAULT 'gemini',
+        context TEXT NOT NULL DEFAULT '',
+        context_files TEXT NOT NULL DEFAULT '[]',
+        template TEXT NOT NULL DEFAULT '',
+        decision_note TEXT NOT NULL DEFAULT '',
+        decision_at TEXT,
         created_at TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         debate_id INTEGER NOT NULL REFERENCES debates(id),
-        sender TEXT NOT NULL,            -- user | claude | gemini
+        sender TEXT NOT NULL,            -- user | <seat_a> | <seat_b>
         kind TEXT NOT NULL,
         body TEXT NOT NULL,              -- JSON
         reply_to INTEGER REFERENCES messages(id),
@@ -91,6 +121,57 @@ SEMA_DEYIMLERI = (
 SEMA = ";\n".join(SEMA_DEYIMLERI) + ";\n"
 
 
+def _sabit_check_var_mi(conn: sqlite3.Connection, tablo: str) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (tablo,),
+    ).fetchone()
+    if row is None or not row["sql"]:
+        return False
+    sql = row["sql"].lower()
+    return "check" in sql and ("claude" in sql or "gemini" in sql)
+
+
+def _check_kisitlarini_kaldir(conn: sqlite3.Connection) -> None:
+    if _sabit_check_var_mi(conn, "messages"):
+        conn.execute(
+            """CREATE TABLE messages_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                debate_id INTEGER NOT NULL REFERENCES debates(id),
+                sender TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                body TEXT NOT NULL,
+                reply_to INTEGER REFERENCES messages(id),
+                created_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """INSERT INTO messages_new(id, debate_id, sender, kind, body, reply_to, created_at)
+               SELECT id, debate_id, sender, kind, body, reply_to, created_at FROM messages"""
+        )
+        conn.execute("DROP TABLE messages")
+        conn.execute("ALTER TABLE messages_new RENAME TO messages")
+        conn.execute("CREATE INDEX IF NOT EXISTS messages_debate ON messages(debate_id, id)")
+
+    if _sabit_check_var_mi(conn, "presence"):
+        conn.execute(
+            """CREATE TABLE presence_new (
+                debate_id INTEGER NOT NULL,
+                agent TEXT NOT NULL,
+                last_seen_id INTEGER NOT NULL DEFAULT 0,
+                heartbeat_at TEXT,
+                PRIMARY KEY (debate_id, agent),
+                FOREIGN KEY (debate_id) REFERENCES debates(id) ON DELETE CASCADE
+            )"""
+        )
+        conn.execute(
+            """INSERT INTO presence_new(debate_id, agent, last_seen_id, heartbeat_at)
+               SELECT debate_id, agent, last_seen_id, heartbeat_at FROM presence"""
+        )
+        conn.execute("DROP TABLE presence")
+        conn.execute("ALTER TABLE presence_new RENAME TO presence")
+
+
 def _baglan(yol: Path | None = None) -> sqlite3.Connection:
     yol = yol or db_yolu()
     yol.parent.mkdir(parents=True, exist_ok=True)
@@ -101,25 +182,39 @@ def _baglan(yol: Path | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA foreign_keys=ON")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SEMA_SURUMU:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("PRAGMA foreign_keys=OFF")
             try:
-                if conn.execute("PRAGMA user_version").fetchone()[0] < SEMA_SURUMU:
-                    for deyim in SEMA_DEYIMLERI:
-                        conn.execute(deyim)
-                    sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
-                    if "step_mode" not in sutunlar:  # ilk sürümle açılmış veritabanı
-                        conn.execute(
-                            "ALTER TABLE debates ADD COLUMN step_mode INTEGER NOT NULL DEFAULT 0"
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    if conn.execute("PRAGMA user_version").fetchone()[0] < SEMA_SURUMU:
+                        for deyim in SEMA_DEYIMLERI:
+                            conn.execute(deyim)
+                        sutunlar = {r[1] for r in conn.execute("PRAGMA table_info(debates)")}
+                        ek_sutunlar = (
+                            ("step_mode", "INTEGER NOT NULL DEFAULT 0"),
+                            ("seat_a", "TEXT NOT NULL DEFAULT 'claude'"),
+                            ("seat_b", "TEXT NOT NULL DEFAULT 'gemini'"),
+                            ("context", "TEXT NOT NULL DEFAULT ''"),
+                            ("context_files", "TEXT NOT NULL DEFAULT '[]'"),
+                            ("template", "TEXT NOT NULL DEFAULT ''"),
+                            ("decision_note", "TEXT NOT NULL DEFAULT ''"),
+                            ("decision_at", "TEXT"),
                         )
-                    conn.execute(
-                        "DELETE FROM presence WHERE debate_id NOT IN (SELECT id FROM debates)"
-                    )
-                    conn.execute(f"PRAGMA user_version={SEMA_SURUMU}")
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
+                        for ad, tanim in ek_sutunlar:
+                            if ad not in sutunlar:
+                                conn.execute(f"ALTER TABLE debates ADD COLUMN {ad} {tanim}")
+                        conn.execute(
+                            "DELETE FROM presence WHERE debate_id NOT IN (SELECT id FROM debates)"
+                        )
+                        _check_kisitlarini_kaldir(conn)
+                        conn.execute(f"PRAGMA user_version={SEMA_SURUMU}")
+                    conn.execute("COMMIT")
+                except BaseException:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+            finally:
+                conn.execute("PRAGMA foreign_keys=ON")
     except BaseException:
         conn.close()
         raise
@@ -166,14 +261,51 @@ def _last_seen_dogrula(deger: Any, mesajlar: list[dict[str, Any]]) -> int:
     return deger
 
 
-def _ajan(ad: str | None) -> str:
-    if ad not in AJANLAR:
-        raise MasaHatasi(f"Invalid identity: {ad!r}. Must be 'claude' or 'gemini'.")
-    return ad
+def kimlik_dogrula(kim: str) -> str:
+    if not isinstance(kim, str):
+        raise MasaHatasi("Invalid identity: must be a non-empty string.")
+    temiz = kim.strip()
+    if not temiz or not _KIMLIK_RE.match(temiz):
+        raise MasaHatasi(
+            f"Invalid identity {kim!r}: must match ^[a-z][a-z0-9_-]{{0,31}}$ "
+            "(lowercase ASCII letters, digits, '_' or '-', starting with a letter)."
+        )
+    if temiz in YASAKLI_KIMLIKLER:
+        raise MasaHatasi(f"Invalid identity {temiz!r}: reserved name.")
+    return temiz
 
 
-def _diger(ajan: str) -> str:
-    return "gemini" if ajan == "claude" else "claude"
+def koltuklari_dogrula(seats: tuple[str, str] | list[str] | None) -> tuple[str, str]:
+    if seats is None:
+        return VARSAYILAN_KOLTUKLAR
+    if not isinstance(seats, (list, tuple)) or len(seats) != 2:
+        raise MasaHatasi("seats must be a 2-item list or tuple of distinct participant identities.")
+    a = kimlik_dogrula(seats[0])
+    b = kimlik_dogrula(seats[1])
+    if a == b:
+        raise MasaHatasi(f"seats must contain 2 distinct identities (got duplicate {a!r}).")
+    return (a, b)
+
+
+def _koltuklar(tartisma: dict[str, Any]) -> tuple[str, str]:
+    seat_a = tartisma.get("seat_a") or VARSAYILAN_KOLTUKLAR[0]
+    seat_b = tartisma.get("seat_b") or VARSAYILAN_KOLTUKLAR[1]
+    return (seat_a, seat_b)
+
+
+def _katilimci(tartisma: dict[str, Any], ajan: str) -> str:
+    ajan = kimlik_dogrula(ajan)
+    koltuklar = _koltuklar(tartisma)
+    if ajan not in koltuklar:
+        raise MasaHatasi(
+            f"Identity {ajan!r} is not a participant in debate #{tartisma['id']} "
+            f"(seats: {koltuklar[0]!r}, {koltuklar[1]!r})."
+        )
+    return ajan
+
+
+def _diger(ajan: str, koltuklar: tuple[str, str] = VARSAYILAN_KOLTUKLAR) -> str:
+    return koltuklar[1] if ajan == koltuklar[0] else koltuklar[0]
 
 
 def _metin(deger: Any, alan: str) -> str:
@@ -210,11 +342,28 @@ def _govde(veri: dict[str, Any]) -> str:
     return metin
 
 
+def _dosya_listesi_coz(ham: Any) -> list[str]:
+    if isinstance(ham, list):
+        return ham
+    if not ham:
+        return []
+    try:
+        veri = json.loads(ham)
+    except (TypeError, ValueError):
+        return []
+    return veri if isinstance(veri, list) else []
+
+
 def _tartisma(conn: sqlite3.Connection, debate_id: int) -> dict[str, Any]:
     row = conn.execute("SELECT * FROM debates WHERE id = ?", (debate_id,)).fetchone()
     if row is None:
         raise MasaHatasi(f"Debate not found: {debate_id}")
-    return dict(row)
+    veri = dict(row)
+    veri["context_files"] = _dosya_listesi_coz(veri.get("context_files"))
+    koltuklar = _koltuklar(veri)
+    veri["seat_a"], veri["seat_b"] = koltuklar
+    veri["seats"] = list(koltuklar)
+    return veri
 
 
 def _mesajlar(conn: sqlite3.Connection, debate_id: int) -> list[dict[str, Any]]:
@@ -235,7 +384,10 @@ def _ekle(conn, debate_id, sender, kind, body, reply_to=None) -> int:
 # --- Tur mantığı ------------------------------------------------------------------
 
 
-def bekleyen_yanitlar(mesajlar: list[dict[str, Any]]) -> dict[str, list[int]]:
+def bekleyen_yanitlar(
+    mesajlar: list[dict[str, Any]],
+    koltuklar: tuple[str, str] = VARSAYILAN_KOLTUKLAR,
+) -> dict[str, list[int]]:
     """Her ajanın yanıtlamak zorunda olduğu moderatör mesajları.
 
     Soru: iki ajan da yanıtlar. İtiraz (reply_to): yalnızca itiraz edilen mesajın sahibi.
@@ -245,18 +397,18 @@ def bekleyen_yanitlar(mesajlar: list[dict[str, Any]]) -> dict[str, list[int]]:
     yanitlandi = {
         (m["sender"], m["reply_to"]) for m in mesajlar if m["kind"] == "moderator_reply"
     }
-    bekleyen: dict[str, list[int]] = {a: [] for a in AJANLAR}
+    bekleyen: dict[str, list[int]] = {a: [] for a in koltuklar}
     for m in mesajlar:
         if m["sender"] != "user":
             continue
         if m["kind"] == "question":
-            zorunlu = AJANLAR
+            zorunlu = koltuklar
         elif m["kind"] == "objection":
             zorunlu = (sahibi.get(m["reply_to"]),)
         else:
             continue
         for ajan in zorunlu:
-            if ajan in AJANLAR and (ajan, m["id"]) not in yanitlandi:
+            if ajan in koltuklar and (ajan, m["id"]) not in yanitlandi:
                 bekleyen[ajan].append(m["id"])
     return bekleyen
 
@@ -273,15 +425,16 @@ def sira(tartisma: dict[str, Any], mesajlar: list[dict[str, Any]], ajan: str) ->
       geçince final zorunludur.
     - Final önerildiğinde yalnızca karşı taraf yanıt verir.
     """
+    koltuklar = _koltuklar(tartisma)
     oneriler = [m for m in mesajlar if m["kind"] == "proposal"]
     konusmalar = sum(1 for m in mesajlar if m["kind"] in ("argument", "final"))
-    tur = 1 if tartisma["status"] == "blind" or len(oneriler) < len(AJANLAR) else 2 + konusmalar // 2
+    tur = 1 if tartisma["status"] == "blind" or len(oneriler) < len(koltuklar) else 2 + konusmalar // 2
     bos = {"action": None, "round": tur, "can_finalize": False}
     if tartisma["status"] in ("closed", "unresolved") or tartisma["paused"]:
         return bos
 
-    bekleyen = bekleyen_yanitlar(mesajlar)
-    if bekleyen[ajan]:
+    bekleyen = bekleyen_yanitlar(mesajlar, koltuklar)
+    if bekleyen.get(ajan):
         return {**bos, "action": "moderator_reply"}
     if any(bekleyen.values()):
         return bos
@@ -291,7 +444,7 @@ def sira(tartisma: dict[str, Any], mesajlar: list[dict[str, Any]], ajan: str) ->
         return {**bos, "action": None if gonderdi else "submit_proposal"}
 
     ilk = oneriler[0]["sender"]
-    konusan = ilk if konusmalar % 2 == 0 else _diger(ilk)
+    konusan = ilk if konusmalar % 2 == 0 else _diger(ilk, koltuklar)
 
     if tartisma["status"] == "final_proposed":
         son_final = [m for m in mesajlar if m["kind"] == "final"][-1]
@@ -335,9 +488,10 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
     `after` verilmezse sunucunun dayanıklı cursor'ı (son yazmada görülen id) kullanılır;
     çökme sonrası kurtarma böyle çalışır.
     """
-    ajan = _ajan(ajan)
+    ajan = kimlik_dogrula(ajan)
     with _oku(yol) as conn:
         t = _tartisma(conn, debate_id)
+        _katilimci(t, ajan)
         mesajlar = _mesajlar(conn, debate_id)
         if after is None:
             row = conn.execute(
@@ -347,6 +501,7 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
             after = row["last_seen_id"] if row else 0
     assert after is not None
 
+    koltuklar = _koltuklar(t)
     gorunen = [
         m for m in mesajlar if m["id"] > after and m["sender"] != ajan and _gorunur(t, m, ajan)
     ]
@@ -354,7 +509,7 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
     # Kör turda gizlenenleri `after` çoktan geçmiş olabilir (araya moderatör mesajı girdiyse).
     # Kör tur bitince, ajan ikinci önerinin id'sini geçmediyse onları ayrıca ver.
     oneriler = [m for m in mesajlar if m["kind"] == "proposal"]
-    if t["status"] != "blind" and len(oneriler) == len(AJANLAR):
+    if t["status"] != "blind" and len(oneriler) == len(koltuklar):
         ikinci = oneriler[-1]["id"]
         if after < ikinci:
             gizliydi = [
@@ -381,6 +536,7 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
         "state": state,
         "debate_id": debate_id,
         "topic": t["topic"],
+        "seats": t["seats"],
         "status": t["status"],
         "paused": bool(t["paused"]),
         "round": s["round"],
@@ -388,6 +544,14 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
         "action": s["action"],
         "can_finalize": s["can_finalize"],
         "template": SABLONLAR.get(s["action"] or ""),
+        "debate_template": t["template"],
+        "debate_template_guidance": (
+            TARTISMA_SABLONLARI[t["template"]]["guidance"]
+            if t["template"] in TARTISMA_SABLONLARI
+            else ""
+        ),
+        "context": t["context"],
+        "context_files": t["context_files"],
         "constraints": [
             {"id": m["id"], "text": m["body"]["text"]}
             for m in mesajlar
@@ -400,22 +564,30 @@ def durum(debate_id: int, ajan: str, after: int | None = None, *, yol: Path | No
 
 def gecmis(debate_id: int, ajan: str, *, yol: Path | None = None) -> dict[str, Any]:
     """Tartışmanın ajanın görebildiği tamamı (salt okunur kurtarma)."""
-    ajan = _ajan(ajan)
+    ajan = kimlik_dogrula(ajan)
     with _oku(yol) as conn:
         t = _tartisma(conn, debate_id)
+        _katilimci(t, ajan)
         mesajlar = _mesajlar(conn, debate_id)
     return {
         "debate_id": debate_id,
         "topic": t["topic"],
+        "seats": t["seats"],
         "status": t["status"],
+        "template": t["template"],
+        "context": t["context"],
+        "context_files": t["context_files"],
+        "decision_note": t["decision_note"],
+        "decision_at": t["decision_at"],
         "messages": [_disari(m) for m in mesajlar if _gorunur(t, m, ajan)],
     }
 
 
 def nabiz(debate_id: int, ajan: str, *, yol: Path | None = None) -> None:
-    ajan = _ajan(ajan)
+    ajan = kimlik_dogrula(ajan)
     with _yaz(yol) as conn:
-        _tartisma(conn, debate_id)
+        t = _tartisma(conn, debate_id)
+        _katilimci(t, ajan)
         conn.execute(
             """INSERT INTO presence(debate_id, agent, heartbeat_at) VALUES (?,?,?)
                ON CONFLICT(debate_id, agent) DO UPDATE SET heartbeat_at = excluded.heartbeat_at""",
@@ -425,9 +597,16 @@ def nabiz(debate_id: int, ajan: str, *, yol: Path | None = None) -> None:
 
 def aktif_tartismalar(*, yol: Path | None = None) -> list[dict[str, Any]]:
     with _oku(yol) as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT * FROM debates WHERE status NOT IN ('closed','unresolved') ORDER BY id DESC"
-        )]
+        return [
+            {
+                **dict(r),
+                "context_files": _dosya_listesi_coz(r["context_files"]),
+                "seats": [r["seat_a"], r["seat_b"]],
+            }
+            for r in conn.execute(
+                "SELECT * FROM debates WHERE status NOT IN ('closed','unresolved') ORDER BY id DESC"
+            )
+        ]
 
 
 # --- Ajan yazma işlemleri ----------------------------------------------------------
@@ -436,11 +615,12 @@ def aktif_tartismalar(*, yol: Path | None = None) -> list[dict[str, Any]]:
 @contextmanager
 def _ajan_yazmasi(debate_id: int, ajan: str, last_seen_id: int, beklenen: str, yol: Path | None):
     """Ortak kontroller: sıra, CAS, cursor. Gövdeyi çağıran ekler."""
-    ajan = _ajan(ajan)
+    ajan = kimlik_dogrula(ajan)
     if not _tam_sayi(last_seen_id) or last_seen_id < 0:
         raise MasaHatasi("last_seen_id must be a non-negative integer (next_after from `debate wait`).")
     with _yaz(yol) as conn:
         t = _tartisma(conn, debate_id)
+        _katilimci(t, ajan)
         if t["status"] in ("closed", "unresolved"):
             raise MasaHatasi("Debate is closed.")
         if t["paused"]:
@@ -472,7 +652,7 @@ def oneri_gonder(debate_id, ajan, last_seen_id, alanlar: dict[str, Any], *, yol=
     govde["sources"] = _kaynaklar(alanlar.get("sources"))
     with _ajan_yazmasi(debate_id, ajan, last_seen_id, "submit_proposal", yol) as (conn, t, mesajlar):
         mid = _ekle(conn, debate_id, ajan, "proposal", govde)
-        if sum(1 for m in mesajlar if m["kind"] == "proposal") + 1 == len(AJANLAR):
+        if sum(1 for m in mesajlar if m["kind"] == "proposal") + 1 == len(_koltuklar(t)):
             conn.execute(
                 "UPDATE debates SET status = 'debating', paused = step_mode WHERE id = ?", (debate_id,)
             )
@@ -504,9 +684,61 @@ def arguman_gonder(
         return mid
 
 
-def final_oner(debate_id, ajan, last_seen_id, content, *, yol=None) -> int:
+def _final_ozet_sentezle(
+    agreed: list[str],
+    disagreements: list[str],
+    user_decisions: list[str],
+) -> str:
+    bolumler: list[str] = []
+    for baslik, maddeler in (
+        ("Agreed", agreed),
+        ("Disagreements", disagreements),
+        ("User Decisions", user_decisions),
+    ):
+        if maddeler:
+            satirlar = "\n".join(f"- {m}" for m in maddeler)
+            bolumler.append(f"## {baslik}\n{satirlar}")
+    return "\n\n".join(bolumler)
+
+
+def final_oner(
+    debate_id,
+    ajan,
+    last_seen_id,
+    content: str = "",
+    *,
+    agreed: list[str] | None = None,
+    disagreements: list[str] | None = None,
+    user_decisions: list[str] | None = None,
+    yol=None,
+) -> int:
+    if content is None:
+        ham_icerik = ""
+    elif isinstance(content, str):
+        ham_icerik = content.strip()
+    else:
+        raise MasaHatasi("'content' must be a string.")
+
+    yapisal_var = any(x is not None for x in (agreed, disagreements, user_decisions))
+    anlasilan = _madde_listesi(agreed, "agreed")
+    anlasmazlik = _madde_listesi(disagreements, "disagreements")
+    kararlar = _madde_listesi(user_decisions, "user_decisions")
+
+    if not ham_icerik:
+        ham_icerik = _final_ozet_sentezle(anlasilan, anlasmazlik, kararlar)
+    if not ham_icerik:
+        raise MasaHatasi(
+            "Final proposal requires non-empty 'content' or at least one item in agreed, disagreements, or user_decisions."
+        )
+
+    govde: dict[str, Any] = {"content": ham_icerik}
+    if yapisal_var:
+        govde["agreed"] = anlasilan
+        govde["disagreements"] = anlasmazlik
+        govde["user_decisions"] = kararlar
+
     with _ajan_yazmasi(debate_id, ajan, last_seen_id, "propose_final", yol) as (conn, t, m):
-        mid = _ekle(conn, debate_id, ajan, "final", {"content": _metin(content, "content")})
+        mid = _ekle(conn, debate_id, ajan, "final", govde)
         conn.execute("UPDATE debates SET status = 'final_proposed' WHERE id = ?", (debate_id,))
         return mid
 
@@ -531,13 +763,14 @@ def final_yanitla(debate_id, ajan, last_seen_id, approve: bool, note: str = "", 
 
 def moderatore_yanit(debate_id, ajan, last_seen_id, reply_to: int, content, *, yol=None) -> int:
     """Zorunlu yanıt ya da (itiraz başkasınaysa) isteğe bağlı kısa not. Tur sırasını değiştirmez."""
-    ajan = _ajan(ajan)
+    ajan = kimlik_dogrula(ajan)
     if not _tam_sayi(last_seen_id) or last_seen_id < 0:
         raise MasaHatasi("last_seen_id must be a non-negative integer (next_after from `debate wait`).")
     if not _tam_sayi(reply_to):
         raise MasaHatasi("reply_to must reference a moderator question or objection.")
     with _yaz(yol) as conn:
         t = _tartisma(conn, debate_id)
+        _katilimci(t, ajan)
         if t["status"] in ("closed", "unresolved"):
             raise MasaHatasi("Debate is closed.")
         if t["paused"]:
@@ -568,15 +801,61 @@ def moderatore_yanit(debate_id, ajan, last_seen_id, reply_to: int, content, *, y
 # --- Kullanıcı (moderatör) işlemleri: UI ve CLI kullanır, MCP'ye açılmaz ----------------
 
 
-def tartisma_ac(topic: str, max_rounds: int = VARSAYILAN_TUR, step_mode: bool = False, *, yol=None) -> int:
+def tartisma_ac(
+    topic: str,
+    max_rounds: int = VARSAYILAN_TUR,
+    step_mode: bool = False,
+    *,
+    seats: tuple[str, str] | list[str] | None = None,
+    context: str = "",
+    context_files: list[str] | None = None,
+    template: str = "",
+    constraints: list[str] | None = None,
+    yol=None,
+) -> int:
     if not _tam_sayi(max_rounds) or not 2 <= max_rounds <= 10:
         raise MasaHatasi("max_rounds must be an integer between 2 and 10.")
+    seat_a, seat_b = koltuklari_dogrula(seats)
+    if context is None:
+        baglam = ""
+    elif isinstance(context, str):
+        baglam = context.strip()
+    else:
+        raise MasaHatasi("'context' must be a string.")
+    dosyalar = _madde_listesi(context_files, "context_files")
+    if template is None:
+        sablon = ""
+    elif isinstance(template, str):
+        sablon = template.strip()
+    else:
+        raise MasaHatasi("'template' must be a string.")
+    if sablon and sablon not in TARTISMA_SABLONLARI:
+        raise MasaHatasi(f"template must be empty or one of: {', '.join(TARTISMA_SABLONLARI)}")
+    kisitlar = _madde_listesi(constraints, "constraints")
+    konu = _metin(topic, "topic")
     with _yaz(yol) as conn:
         cur = conn.execute(
-            "INSERT INTO debates(topic, status, max_rounds, step_mode, created_at) VALUES (?, 'blind', ?, ?, ?)",
-            (_metin(topic, "topic"), max_rounds, int(step_mode), _simdi()),
+            """INSERT INTO debates(
+                   topic, status, max_rounds, step_mode,
+                   seat_a, seat_b,
+                   context, context_files, template, created_at
+               ) VALUES (?, 'blind', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                konu,
+                max_rounds,
+                int(step_mode),
+                seat_a,
+                seat_b,
+                baglam,
+                json.dumps(dosyalar, ensure_ascii=False),
+                sablon,
+                _simdi(),
+            ),
         )
-        return cur.lastrowid or 0
+        did = cur.lastrowid or 0
+        for kisit in kisitlar:
+            _ekle(conn, did, "user", "constraint", {"text": kisit})
+        return did
 
 
 def moderator_yaz(debate_id: int, kind: str, text: str, reply_to: int | None = None, *, yol=None) -> int:
@@ -595,7 +874,7 @@ def moderator_yaz(debate_id: int, kind: str, text: str, reply_to: int | None = N
             hedef = conn.execute(
                 "SELECT sender FROM messages WHERE id = ? AND debate_id = ?", (reply_to, debate_id)
             ).fetchone()
-            if hedef is None or hedef["sender"] not in AJANLAR:
+            if hedef is None or hedef["sender"] not in _koltuklar(t):
                 raise MasaHatasi("Objection must target an agent message (reply_to).")
         return _ekle(conn, debate_id, "user", kind, {"text": _metin(text, "text")}, reply_to)
 
@@ -612,6 +891,23 @@ def kapat(debate_id: int, *, yol=None) -> None:
         if _tartisma(conn, debate_id)["status"] in ("closed", "unresolved"):
             raise MasaHatasi("Debate already finished.")
         conn.execute("UPDATE debates SET status = 'unresolved', paused = 0 WHERE id = ?", (debate_id,))
+
+
+def karar_notu_yaz(debate_id: int, note: str, *, yol: Path | None = None) -> dict[str, Any]:
+    """Bitmiş tartışmaya moderatörün nihai karar notunu yazar (boş string notu temizler)."""
+    if not isinstance(note, str):
+        raise MasaHatasi("'note' must be a string.")
+    temiz = note.strip()
+    with _yaz(yol) as conn:
+        t = _tartisma(conn, debate_id)
+        if t["status"] not in ("closed", "unresolved"):
+            raise MasaHatasi("Final decision note can only be set on a finished debate.")
+        zaman = _simdi() if temiz else None
+        conn.execute(
+            "UPDATE debates SET decision_note = ?, decision_at = ? WHERE id = ?",
+            (temiz, zaman, debate_id),
+        )
+        return {"debate_id": debate_id, "decision_note": temiz, "decision_at": zaman}
 
 
 def sil(debate_id: int, *, yol=None) -> None:
@@ -632,9 +928,21 @@ def sil(debate_id: int, *, yol=None) -> None:
 
 def tartismalar(*, yol=None) -> list[dict[str, Any]]:
     with _oku(yol) as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT id, topic, status, paused, created_at FROM debates ORDER BY id DESC"
-        )]
+        rows = conn.execute(
+            "SELECT id, topic, status, paused, template, seat_a, seat_b, created_at FROM debates ORDER BY id DESC"
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "topic": r["topic"],
+                "status": r["status"],
+                "paused": r["paused"],
+                "template": r["template"],
+                "seats": [r["seat_a"], r["seat_b"]],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
 
 
 def kullanici_gorunumu(debate_id: int, *, yol=None) -> dict[str, Any]:
@@ -645,9 +953,10 @@ def kullanici_gorunumu(debate_id: int, *, yol=None) -> dict[str, Any]:
         presence = {r["agent"]: r["heartbeat_at"] for r in conn.execute(
             "SELECT agent, heartbeat_at FROM presence WHERE debate_id = ?", (debate_id,)
         )}
+    koltuklar = _koltuklar(t)
     return {
         **t,
         "messages": [_disari(m) for m in mesajlar],
-        "agents": {a: {**sira(t, mesajlar, a), "heartbeat_at": presence.get(a)} for a in AJANLAR},
-        "pending": bekleyen_yanitlar(mesajlar),
+        "agents": {a: {**sira(t, mesajlar, a), "heartbeat_at": presence.get(a)} for a in koltuklar},
+        "pending": bekleyen_yanitlar(mesajlar, koltuklar),
     }

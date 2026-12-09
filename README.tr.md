@@ -31,29 +31,38 @@ Antigravity'de `command(debate wait*)` ve `command(debate history*)` komut izinl
 
 ## Kullanım
 
-En kolayı: `debate ui [--port 8765] [--no-browser]` komutunu çalıştırın. Tarayıcıda açılan moderatör arayüzünden tartışma başlatabilir, kör önerileri yan yana karşılaştırabilir, araya girebilir ve tartışmayı duraklatıp devam ettirebilir ya da kapatabilirsiniz.
+En kolayı:
+- **Tarayıcı arayüzü:** `debate ui [--port 8765] [--no-browser]` komutunu çalıştırın. Açılan moderatör arayüzünden tartışma başlatabilir (isteğe bağlı özel koltuklar, şablonlar, başlangıç bağlamı, dosya yolları ve başlangıç kısıtlarıyla), kör önerileri yan yana karşılaştırabilir, tutum çizelgesini izleyebilir, zaman çizelgesinde arama/filtre yapabilir, araya girebilir, tartışma sonrası Nihai Karar notu kaydedebilir ve Markdown, JSON ya da ADR olarak dışa aktarabilirsiniz.
+- **Antigravity ve Claude Desktop paneli (MCP App):** `debate-mcp` sunucusu `open_debate_table` (`ui://debate-table/app.html`, SEP-1865) aracını sunar; böylece aynı etkileşimli arayüz `debate ui` açmadan doğrudan Antigravity'de (yan panel, sol menü veya sohbet içi) ve Claude Desktop'ta açılır.
 
 Aynı işler terminalden de yapılabilir (tek aktif tartışma varsa `[id]` atlanabilir):
 
 ```
+debate --version                                              # sürümü göster
+debate doctor                                                 # Python, DB, şema, kimlik ve mcp paketini kontrol et
+debate list [--json]                                          # tüm tartışmaları listele (bitmişler dahil)
 debate active                                                 # aktif tartışmaları listele
-debate open "konu" [--rounds 2..10] [--step]                  # tartışma başlat (varsayılan 4 tur; --step her turdan sonra duraklatır)
+debate open "konu" [--rounds 2..10] [--step] \
+  [--seats claude,gemini] [--template architecture|critique|tradeoff] \
+  [--context "özet"] [--file yol] [--constraint "kural"]      # tartışma başlat
 debate intervene [id] question "neden?"                       # soru: iki ajan da yanıtlar
 debate intervene [id] objection "yanlış" --reply-to 12        # 12. mesaja itiraz: yazarı yanıtlamak zorundadır
 debate intervene [id] constraint "bütçe 0 TL"                 # kısıt: her turda iki ajana da gösterilir
 debate pause [id] | resume [id] | close [id]                  # duraklat | devam ettir | kapat
+debate export 3 --format md|json|adr [-o dosya]               # tartışmayı Markdown, JSON veya ADR olarak dışa aktar
 debate delete 3                                               # bitmiş 3 numaralı tartışmayı kalıcı olarak sil
 ```
 
 `debate` ve `debate-mcp` komutlarının `~/.tartisma-masasi/masa.db` yerine başka bir SQLite dosyasını kullanması için `DEBATE_DB` ortam değişkenini ayarlayabilirsiniz.
+Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki Koltuk 1 / Koltuk 2 alanları) ve `DEBATE_IDENTITY` ile istediğiniz iki küçük harfli model kimliğini eşleştirebilirsiniz.
 
 Sonra iki asistana da `"join the debate"` (ya da `"tartışmaya katıl"`; birden fazla aktif tartışma varsa `"join debate <id>"`) deyin.
 
 ## Bilinen sınırlar
 
 - Kör tur, ajanların kurala uymasına dayanır: araçlar karşı öneriyi gizler ama bir ajan veritabanı dosyasını doğrudan okuyabilir.
-- Ajan mesajlarındaki Markdown içeriğinden yalnızca başlıklar, listeler, kalın metin ve satır içi kod işlenir.
-- Ajan talimatları ve bazı hata mesajları Türkçedir.
+- Güvenli `textContent` tabanlı Markdown yalnızca başlıklar, madde/numaralı listeler, kalın metin, satır içi kod ve kod bloklarını işler (HTML etiketleri ve bağlantılar bilerek işlenmez).
+- Ajan tur talimatları Türkçedir; CLI komutları ve hata mesajları İngilizce, arayüz ise EN/TR desteklidir.
 
 ## Lisans
 

@@ -31,29 +31,38 @@ In Antigravity, allow the commands `command(debate wait*)` and `command(debate h
 
 ## Usage
 
-Easiest: run `debate ui [--port 8765] [--no-browser]`. The moderator UI opens in your browser, where you can start a debate, compare the blind proposals side by side, step in, and pause/resume/close.
+Easiest:
+- **Browser UI:** run `debate ui [--port 8765] [--no-browser]`. The moderator UI opens in your browser, where you can start a debate (with optional seats, templates, seed context, referenced files and initial constraints), compare blind proposals side by side, track stance progression, search/filter the timeline, step in, record a post-debate Final Decision note, and export Markdown, JSON or ADR.
+- **Antigravity & Claude Desktop panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline) and Claude Desktop without running `debate ui`.
 
 The same can be done from the terminal (omit `[id]` when only one debate is active):
 
 ```
+debate --version                                              # show version
+debate doctor                                                 # check Python, DB, schema, identity and mcp package
+debate list [--json]                                          # list all debates (including finished ones)
 debate active                                                 # list active debates
-debate open "topic" [--rounds 2..10] [--step]                 # start a debate (default 4 rounds; --step pauses after every round)
+debate open "topic" [--rounds 2..10] [--step] \
+  [--seats claude,gemini] [--template architecture|critique|tradeoff] \
+  [--context "brief"] [--file path] [--constraint "rule"]     # start a debate
 debate intervene [id] question "why?"                         # question: both agents reply
 debate intervene [id] objection "wrong" --reply-to 12         # objection to message 12: its author must reply
 debate intervene [id] constraint "budget is 0"                # constraint: shown to both agents every turn
 debate pause [id] | resume [id] | close [id]                  # pause | resume | close
+debate export 3 --format md|json|adr [-o file]                # export a debate as Markdown, JSON or ADR
 debate delete 3                                               # permanently delete finished debate #3
 ```
 
 Set `DEBATE_DB` to point `debate` and `debate-mcp` at a custom SQLite file instead of `~/.tartisma-masasi/masa.db`.
+By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Seat 1 / Seat 2 in the UI) and configure `DEBATE_IDENTITY` to pair any two lowercase model identities.
 
 Then tell both assistants: `"join the debate"` (or `"join debate <id>"` when several debates are active).
 
 ## Known limitations
 
 - The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
-- Only headings, lists, bold and inline code are rendered from Markdown in agent messages.
-- Agent instructions and some error messages are Turkish.
+- Safe `textContent`-only Markdown renders headings, bullet/numbered lists, bold, inline code and fenced code blocks (HTML tags and links are intentionally not rendered).
+- Agent turn instructions are Turkish; CLI commands, errors and docs are English, and the UI supports EN/TR.
 
 ## License
 

@@ -22,11 +22,33 @@
     <label><span data-t="topic">Konu</span>
       <textarea id="konu" rows="3" required></textarea></label>
     <div class="satir">
+      <label><span data-t="seat1">Koltuk 1</span>
+        <input id="koltuk1" class="koltuk-girdi" type="text" value="claude" placeholder="claude" pattern="[a-z][a-z0-9_-]{0,31}" maxlength="32" autocomplete="off" required></label>
+      <label><span data-t="seat2">Koltuk 2</span>
+        <input id="koltuk2" class="koltuk-girdi" type="text" value="gemini" placeholder="gemini" pattern="[a-z][a-z0-9_-]{0,31}" maxlength="32" autocomplete="off" required></label>
+      <label><span data-t="template">Şablon</span>
+        <select id="sablon">
+          <option value="" data-t="tpl_custom">Özel</option>
+          <option value="architecture" data-t="tpl_architecture">Mimari Karar</option>
+          <option value="critique" data-t="tpl_critique">Tasarım Eleştirisi</option>
+          <option value="tradeoff" data-t="tpl_tradeoff">Trade-off</option>
+        </select></label>
       <label><span data-t="rounds">Tur sayısı</span>
         <input id="tur" type="number" min="2" max="10" value="4"></label>
       <label class="kutu"><input id="adim" type="checkbox"> <span data-t="step">Her turdan sonra beni bekle</span></label>
       <button type="submit" class="ana" data-t="start">Başlat</button>
     </div>
+    <details id="baglamDetay" class="baglam-detay">
+      <summary data-t="initialContext">Başlangıç bağlamı (isteğe bağlı)</summary>
+      <div class="baglam-alanlar">
+        <label><span data-t="contextLabel">Bağlam / özet</span>
+          <textarea id="baglam" rows="3"></textarea></label>
+        <label><span data-t="contextFilesLabel">Referans dosya yolları (satır başına bir yol)</span>
+          <textarea id="baglamDosyalar" rows="2"></textarea></label>
+        <label><span data-t="initialConstraintsLabel">Başlangıç kısıtları (satır başına bir kısıt)</span>
+          <textarea id="baslangicKisitlar" rows="2"></textarea></label>
+      </div>
+    </details>
   </form>
 
   <main id="ana">
@@ -36,23 +58,38 @@
         <h2 id="baslikKonu"></h2>
         <div class="satir">
           <span id="durumRozet" class="rozet"></span>
+          <span id="sablonRozet" class="rozet sablon-rozet" hidden></span>
           <span id="turBilgi" class="soluk"></span>
           <span class="bosluk"></span>
           <button id="duraklat" type="button" data-t="pause">Duraklat</button>
           <button id="devam" type="button" class="ana" data-t="resume">Devam et</button>
           <button id="kapat" type="button" class="tehlike" data-t="close">Kapat</button>
           <button id="indirKarar" type="button" data-t="dlFinal">Kararı indir</button>
+          <button id="indirAdr" type="button" data-t="dlAdr">ADR indir</button>
           <button id="indirTum" type="button" data-t="dlAll">Tümünü indir</button>
           <button id="sil" type="button" class="tehlike" data-t="delete">Sil</button>
         </div>
         <div id="ajanlar" class="ajanlar"></div>
-        <p id="katil" class="soluk" hidden></p>
+        <div id="katil" class="satir katil soluk" hidden></div>
+        <div id="baglamKutu" class="baglam-kutu" hidden></div>
         <ul id="kisitlar" class="kisitlar"></ul>
       </div>
 
       <section id="sonucBolum" hidden>
         <h3 data-t="result">Final özeti</h3>
         <ol id="sonuc" class="akis"></ol>
+      </section>
+
+      <section id="kararNotuBolum" hidden>
+        <h3 data-t="finalDecision">Nihai Karar</h3>
+        <form id="kararNotuForm" class="kart karar-notu">
+          <textarea id="kararNotu" rows="3"></textarea>
+          <div class="satir">
+            <span id="kararNotuBilgi" class="soluk" role="status"></span>
+            <span class="bosluk"></span>
+            <button id="kararNotuKaydet" type="submit" class="ana" data-t="saveDecision">Kararı kaydet</button>
+          </div>
+        </form>
       </section>
 
       <section id="durusBolum" hidden>
@@ -64,6 +101,30 @@
       <div id="karsilastirma" class="karsilastirma"></div>
 
       <h3 data-t="timeline">Tartışma</h3>
+      <div id="tutumSerit" class="kart tutum-serit" hidden></div>
+      <div id="filtreCubuk" class="filtre-cubuk" role="search">
+        <input id="filtreAra" type="search" autocomplete="off">
+        <select id="filtreYazar">
+          <option value="" data-t="filterAllAuthors">Tüm yazarlar</option>
+          <option value="claude">Claude</option>
+          <option value="gemini">Gemini</option>
+          <option value="user" data-t="user">Sen</option>
+        </select>
+        <select id="filtreTur">
+          <option value="" data-t="filterAllKinds">Tüm türler</option>
+          <option value="argument" data-t="k_argument">argüman</option>
+          <option value="final" data-t="k_final">final özeti</option>
+          <option value="final_response" data-t="k_final_response">final yanıtı</option>
+          <option value="moderator_reply" data-t="k_moderator_reply">moderatöre yanıt</option>
+          <option value="question" data-t="k_question">soru</option>
+          <option value="objection" data-t="k_objection">itiraz</option>
+          <option value="stance:katiliyorum" data-t="filterStanceAgree">tutum: katılıyor</option>
+          <option value="stance:kismen" data-t="filterStancePartly">tutum: kısmen</option>
+          <option value="stance:karsiyim" data-t="filterStanceDisagree">tutum: karşı</option>
+        </select>
+        <span id="filtreSayac" class="soluk"></span>
+        <button id="filtreTemizle" type="button" class="kucuk" data-t="filterClear" hidden>Temizle</button>
+      </div>
       <ol id="akis" class="akis"></ol>
     </section>
   </main>

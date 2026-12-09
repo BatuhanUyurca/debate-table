@@ -20,7 +20,24 @@ const METIN = {
     approve: "onayladı", reject: "reddetti", user: "Sen", result: "Final özeti", standing: "Son duruş",
     s_katiliyorum: "katılıyor", s_kismen: "kısmen", s_karsiyim: "karşı",
     h_question: "İki ajan da yanıtlar", h_objection: "İtirazının gerekçesi",
-    dlFinal: "Kararı indir", dlAll: "Tümünü indir", delete: "Sil", deleteAsk: "Bu tartışma kalıcı olarak silinsin mi? Geri alınamaz.", h_constraint: "Her turda iki ajana da gösterilir",
+    dlFinal: "Kararı indir", dlAdr: "ADR indir", dlAll: "Tümünü indir", delete: "Sil", deleteAsk: "Bu tartışma kalıcı olarak silinsin mi? Geri alınamaz.", h_constraint: "Her turda iki ajana da gösterilir",
+    copy: "Kopyala", copied: "Kopyalandı", titlePaused: "Duraklatıldı", titleDone: "Bitti",
+    template: "Şablon", tpl_custom: "Özel", tpl_architecture: "Mimari Karar", tpl_critique: "Tasarım Eleştirisi", tpl_tradeoff: "Trade-off",
+    initialContext: "Başlangıç bağlamı (isteğe bağlı)", contextLabel: "Bağlam / özet",
+    contextFilesLabel: "Referans dosya yolları (satır başına bir yol)",
+    initialConstraintsLabel: "Başlangıç kısıtları (satır başına bir kısıt)",
+    contextFiles: "Referans dosyalar",
+    finalAgreed: "Uzlaşılanlar", finalDisagreements: "Ayrışmalar", finalUserDecisions: "Sana bırakılan kararlar",
+    finalDecision: "Nihai Karar", finalDecisionPlaceholder: "Bu tartışma sonucunda aldığın nihai kararı not et...",
+    saveDecision: "Kararı kaydet", decisionSaved: "Kaydedildi", decisionCleared: "Karar notu temizlendi",
+    adrStatus: "Durum", adrDate: "Tarih", adrContext: "Bağlam", adrConstraints: "Kısıtlar",
+    adrProposals: "Değerlendirilen Seçenekler (Kör Öneriler)",
+    stanceStrip: "Tutum çizelgesi",
+    filterSearchPlaceholder: "Mesajlarda ara...", filterAllAuthors: "Tüm yazarlar", filterAllKinds: "Tüm türler",
+    filterStanceAgree: "tutum: katılıyor", filterStancePartly: "tutum: kısmen", filterStanceDisagree: "tutum: karşı",
+    filterClear: "Temizle", filterEmpty: "Filtreye uyan mesaj yok.",
+    seats: "Koltuklar", seat1: "Koltuk 1", seat2: "Koltuk 2",
+    seatHint: "Küçük harf, rakam, - veya _ (örn. codex)",
   },
   en: {
     title: "Debate Table", debateSelect: "Debate", new: "New debate", topic: "Topic", rounds: "Rounds",
@@ -40,23 +57,57 @@ const METIN = {
     approve: "approved", reject: "rejected", user: "You", result: "Final summary", standing: "Latest positions",
     s_katiliyorum: "agrees", s_kismen: "partly", s_karsiyim: "disagrees",
     h_question: "Both agents reply", h_objection: "Why you object",
-    dlFinal: "Download decision", dlAll: "Download all", delete: "Delete", deleteAsk: "Delete this debate permanently? This cannot be undone.", h_constraint: "Shown to both agents every round",
+    dlFinal: "Download decision", dlAdr: "Download ADR", dlAll: "Download all", delete: "Delete", deleteAsk: "Delete this debate permanently? This cannot be undone.", h_constraint: "Shown to both agents every round",
+    copy: "Copy", copied: "Copied", titlePaused: "Paused", titleDone: "Done",
+    template: "Template", tpl_custom: "Custom", tpl_architecture: "Architectural Decision", tpl_critique: "Design Critique", tpl_tradeoff: "Trade-off",
+    initialContext: "Initial context (optional)", contextLabel: "Context / seed brief",
+    contextFilesLabel: "Referenced file paths (one per line)",
+    initialConstraintsLabel: "Initial constraints (one per line)",
+    contextFiles: "Referenced files",
+    finalAgreed: "Agreed", finalDisagreements: "Disagreements", finalUserDecisions: "Decisions left to you",
+    finalDecision: "Final Decision", finalDecisionPlaceholder: "Record your final decision after this debate...",
+    saveDecision: "Save decision", decisionSaved: "Saved", decisionCleared: "Decision note cleared",
+    adrStatus: "Status", adrDate: "Date", adrContext: "Context", adrConstraints: "Constraints",
+    adrProposals: "Options Considered (Blind Proposals)",
+    stanceStrip: "Stance progression",
+    filterSearchPlaceholder: "Search messages...", filterAllAuthors: "All authors", filterAllKinds: "All types",
+    filterStanceAgree: "stance: agrees", filterStancePartly: "stance: partly", filterStanceDisagree: "stance: disagrees",
+    filterClear: "Clear", filterEmpty: "No messages match the current filter.",
+    seats: "Seats", seat1: "Seat 1", seat2: "Seat 2",
+    seatHint: "Lowercase letters, digits, - or _ (e.g. codex)",
   },
 };
 const ALANLAR = ["proposal", "assumptions", "risks", "falsification"];
-const AJANLAR = ["claude", "gemini"];
+const VARSAYILAN_KOLTUKLAR = ["claude", "gemini"];
+const AJANLAR = VARSAYILAN_KOLTUKLAR;
+const SABLON_ANAHTARLARI = ["architecture", "critique", "tradeoff"];
+const YOKLAMA_ACIK_MS = 2000;
+const YOKLAMA_GIZLI_MS = 15000;
+const DEGISMEDI = Symbol("degismedi");
 
 class AgHatasi extends Error {}
 
-let dil = "tr";
-try {
-  const kayitli = localStorage.getItem("masa.dil");
-  if (kayitli && kayitli in METIN) dil = kayitli;
-} catch { /* gizli pencere */ }
+function varsayilanDil(depo, tarayiciDili) {
+  try {
+    const kayitli = depo?.getItem("masa.dil");
+    if (kayitli && kayitli in METIN) return kayitli;
+  } catch { /* gizli pencere */ }
+  const d = String(tarayiciDili || "").toLowerCase();
+  return d.startsWith("tr") ? "tr" : "en";
+}
+
+let dil = varsayilanDil(
+  typeof localStorage !== "undefined" ? localStorage : null,
+  typeof navigator !== "undefined" ? navigator.language : "",
+);
 let secili = null, sonVeri = "", sonListe = "", hedef = null, son = null;
 let surum = 0, aktifIstek = 0;
 // Yalnızca yenilemenin koyduğu hata kendiliğinden silinir; düğme hataları kullanıcı görene kadar kalır.
 let yenilemeHatasi = false;
+const etaglar = new Map();
+let yoklamaZamanlayici = null;
+let kararNotuKirli = false, kararNotuTartismaId = null;
+const filtre = { q: "", yazar: "", tur: "" };
 const $ = (id) => document.getElementById(id);
 const t = (k, dilKodu = dil) => (METIN[dilKodu] || METIN.en)[k] ?? k;
 
@@ -67,14 +118,38 @@ function el(etiket, sinif, metin) {
   return e;
 }
 
-async function api(yol, govde) {
+function yoklamaAraligi(gorunurluk) {
+  return gorunurluk === "hidden" ? YOKLAMA_GIZLI_MS : YOKLAMA_ACIK_MS;
+}
+
+async function api(yol, govde, secenek = {}) {
+  if (typeof window !== "undefined" && typeof window.__MASA_TRANSPORT__ === "function") {
+    return await window.__MASA_TRANSPORT__(yol, govde, secenek);
+  }
+  const getMi = govde === undefined;
+  const etagKullan = Boolean(getMi && secenek.etag);
+  const depo = secenek.etagDepo || etaglar;
+  let init;
+  if (getMi) {
+    const onceki = etagKullan ? depo.get(yol) : null;
+    init = onceki ? { headers: { "If-None-Match": onceki } } : {};
+  } else {
+    init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(govde),
+    };
+  }
   let r;
   try {
-    r = await fetch(yol, govde === undefined ? {} : {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde),
-    });
+    r = await fetch(yol, init);
   } catch (e) {
     throw new AgHatasi(e?.message || "Network error");
+  }
+  if (etagKullan && r.status === 304) {
+    const yeniEtag = r.headers?.get?.("etag");
+    if (yeniEtag) depo.set(yol, yeniEtag);
+    return DEGISMEDI;
   }
   let veri;
   try {
@@ -83,6 +158,10 @@ async function api(yol, govde) {
     throw new Error(`HTTP ${r.status}`);
   }
   if (!r.ok) throw new Error(veri.error || String(r.status));
+  if (etagKullan) {
+    const yeniEtag = r.headers?.get?.("etag");
+    if (yeniEtag) depo.set(yol, yeniEtag);
+  }
   return veri;
 }
 
@@ -95,10 +174,30 @@ function bagli(bilgi, simdi = Date.now()) {
   return yas(bilgi?.heartbeat_at, simdi) < (bilgi?.action ? 600 : 45);
 }
 
+function koltuklar(d) {
+  if (Array.isArray(d?.seats) && d.seats.length === 2 && d.seats.every((s) => typeof s === "string" && s.trim())) {
+    return d.seats;
+  }
+  return VARSAYILAN_KOLTUKLAR;
+}
+
+function varsayilanKoltukMu(liste) {
+  return Array.isArray(liste) && liste.length === 2
+    && liste[0] === VARSAYILAN_KOLTUKLAR[0] && liste[1] === VARSAYILAN_KOLTUKLAR[1];
+}
+
+function kimlikSinifi(kim, koltukListe = VARSAYILAN_KOLTUKLAR) {
+  const parcalar = [];
+  if (kim) parcalar.push(kim);
+  const idx = Array.isArray(koltukListe) ? koltukListe.indexOf(kim) : -1;
+  if (idx >= 0) parcalar.push("koltuk-" + idx);
+  return parcalar.join(" ");
+}
+
 // Ham heartbeat_at her ~7.5-15 sn değişir; görünür bağlantı durumu değişmedikçe DOM'u silme.
 function veriImzasi(d, simdi = Date.now()) {
   const agents = {};
-  for (const a of AJANLAR) {
+  for (const a of koltuklar(d)) {
     const bilgi = d.agents?.[a] || {};
     const { heartbeat_at, ...gorunur } = bilgi;
     agents[a] = { ...gorunur, connected: bagli(bilgi, simdi) };
@@ -107,7 +206,163 @@ function veriImzasi(d, simdi = Date.now()) {
 }
 
 function listeImzasi(liste) {
-  return JSON.stringify(liste.map((d) => [d.id, d.topic, d.status]));
+  return JSON.stringify(liste.map((d) => [d.id, d.topic, d.status, Boolean(d.paused), d.template || "", koltuklar(d)]));
+}
+
+function sablonEtiketi(sablon, dilKodu = dil) {
+  if (!sablon || !SABLON_ANAHTARLARI.includes(sablon)) return "";
+  return t("tpl_" + sablon, dilKodu);
+}
+
+function satirlariAyir(metin) {
+  return String(metin ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function yeniTartismaYuk(formVeri) {
+  const yuk = {
+    topic: String(formVeri?.topic ?? ""),
+    max_rounds: Number(formVeri?.max_rounds ?? 4),
+    step_mode: Boolean(formVeri?.step_mode),
+    template: String(formVeri?.template ?? "").trim(),
+    context: String(formVeri?.context ?? "").trim(),
+    context_files: satirlariAyir(formVeri?.context_files),
+    constraints: satirlariAyir(formVeri?.constraints),
+  };
+  if (Array.isArray(formVeri?.seats)) {
+    const temiz = formVeri.seats.map((s) => String(s ?? "").trim());
+    if (temiz.some(Boolean)) yuk.seats = temiz;
+  }
+  return yuk;
+}
+
+function seciciEtiketi(d, dilKodu = dil) {
+  const durumlar = [t("st_" + d.status, dilKodu)];
+  if (d.paused) durumlar.push(t("paused", dilKodu));
+  const koltuk = koltuklar(d);
+  const koltukEki = varsayilanKoltukMu(koltuk) ? "" : ` [${koltuk[0]} vs ${koltuk[1]}]`;
+  return `#${d.id} — ${d.topic.slice(0, 60)}${koltukEki} (${durumlar.join(", ")})`;
+}
+
+function sayfaBasligi(d, dilKodu = dil) {
+  const temel = t("title", dilKodu);
+  if (!d) return temel;
+  if (d.status === "closed" || d.status === "unresolved") return `[${t("titleDone", dilKodu)}] ${temel}`;
+  if (d.paused) return `[${t("titlePaused", dilKodu)}] ${temel}`;
+  return temel;
+}
+
+function katilKomutu(id) {
+  return `join debate ${id}`;
+}
+
+function yapiliFinalVarMi(g) {
+  if (!g || typeof g !== "object") return false;
+  return ["agreed", "disagreements", "user_decisions"].some((k) => Array.isArray(g[k]));
+}
+
+function sentezFinalMetni(g) {
+  const bolumler = [];
+  for (const [baslik, alan] of [
+    ["Agreed", "agreed"],
+    ["Disagreements", "disagreements"],
+    ["User Decisions", "user_decisions"],
+  ]) {
+    const maddeler = Array.isArray(g?.[alan]) ? g[alan].filter(Boolean) : [];
+    if (maddeler.length) {
+      bolumler.push(`## ${baslik}\n${maddeler.map((m) => `- ${m}`).join("\n")}`);
+    }
+  }
+  return bolumler.join("\n\n");
+}
+
+function finalAnlatisiVarMi(g) {
+  const icerik = String(g?.content ?? "").trim();
+  if (!icerik) return false;
+  if (!yapiliFinalVarMi(g)) return true;
+  return icerik !== sentezFinalMetni(g).trim();
+}
+
+function finalMetniBicimle(g, dilKodu = dil) {
+  if (!g) return "";
+  if (!yapiliFinalVarMi(g)) return String(g.content ?? "");
+  const parcalar = [];
+  if (finalAnlatisiVarMi(g)) parcalar.push(String(g.content).trim());
+  for (const [alan, etiket] of [
+    ["agreed", "finalAgreed"],
+    ["disagreements", "finalDisagreements"],
+    ["user_decisions", "finalUserDecisions"],
+  ]) {
+    const maddeler = Array.isArray(g[alan]) ? g[alan].filter(Boolean) : [];
+    if (maddeler.length) {
+      parcalar.push(`## ${t(etiket, dilKodu)}\n${maddeler.map((x) => `- ${x}`).join("\n")}`);
+    }
+  }
+  return parcalar.join("\n\n");
+}
+
+function finalKopyaMetni(d, dilKodu = dil) {
+  return finalMetniBicimle(aktifFinal(d)?.body, dilKodu);
+}
+
+function zamanBicimle(zaman, dilKodu = dil) {
+  if (!zaman) return "";
+  const tarih = new Date(zaman);
+  if (Number.isNaN(tarih.getTime())) return "";
+  const yerel = dilKodu === "tr" ? "tr-TR" : "en-US";
+  return tarih.toLocaleString(yerel, {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+async function panoyaKopyala(metin) {
+  const yazi = String(metin ?? "");
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(yazi);
+      return true;
+    }
+  } catch { /* yedek yola gec */ }
+  try {
+    if (typeof document !== "undefined" && document.body) {
+      const alan = el("textarea");
+      alan.value = yazi;
+      alan.setAttribute("readonly", "");
+      if (alan.style) {
+        alan.style.position = "fixed";
+        alan.style.opacity = "0";
+        alan.style.pointerEvents = "none";
+      }
+      document.body.append(alan);
+      if (typeof alan.select === "function") alan.select();
+      const ok = typeof document.execCommand === "function" && document.execCommand("copy");
+      if (typeof alan.remove === "function") alan.remove();
+      return Boolean(ok);
+    }
+  } catch { /* yoksay */ }
+  return false;
+}
+
+function kopyalaDugmesi(metinAl) {
+  const b = el("button", "kucuk kopyala", t("copy"));
+  b.type = "button";
+  let zamanlayici = null;
+  b.addEventListener("click", async () => {
+    const yazi = typeof metinAl === "function" ? metinAl() : metinAl;
+    const ok = await panoyaKopyala(yazi);
+    if (!ok) return;
+    b.textContent = t("copied");
+    b.className = "kucuk kopyala kopyalandi";
+    if (zamanlayici && typeof clearTimeout === "function") clearTimeout(zamanlayici);
+    zamanlayici = setTimeout(() => {
+      b.textContent = t("copy");
+      b.className = "kucuk kopyala";
+      zamanlayici = null;
+    }, 1500);
+  });
+  return b;
 }
 
 // #sonuc ve #indirKarar yalnızca geçerli bir finali gösterir; reddedilip tartışmaya dönen eski finali değil.
@@ -145,7 +400,149 @@ function kararMarkdown(d, dilKodu = dil) {
   const yanit = finalYaniti(d.messages, final);
   const not = yanit?.body?.note;
   const durum = `${t("st_" + d.status, dilKodu)}` + (not ? ` — ${yanit.from}: ${not}` : "");
-  return `# ${d.topic}\n\n_${durum}_\n\n${final.body.content}\n`;
+  const govde = finalMetniBicimle(final.body, dilKodu);
+  const koltuk = koltuklar(d);
+  const koltukSatiri = varsayilanKoltukMu(koltuk) ? "" : `_${t("seats", dilKodu)}: ${koltuk.join(", ")}_\n\n`;
+  let md = `# ${d.topic}\n\n${koltukSatiri}_${durum}_\n\n${govde}\n`;
+  const kararNotu = String(d.decision_note ?? "").trim();
+  if (kararNotu) {
+    md += `\n## ${t("finalDecision", dilKodu)}\n\n${kararNotu}\n`;
+  }
+  return md;
+}
+
+function adrDosyaAdi(id) {
+  return `debate-${id}-adr.md`;
+}
+
+function tarihKisa(zaman) {
+  if (!zaman) return "";
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(zaman));
+  if (m) return m[1];
+  const d = new Date(zaman);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
+}
+
+function adrMarkdown(d, dilKodu = dil) {
+  if (!d) return "";
+  const bolumler = [];
+  const koltuk = koltuklar(d);
+  const tarih = tarihKisa(d.decision_at || d.created_at || d.messages?.at(-1)?.created_at) || new Date().toISOString().slice(0, 10);
+  const meta = [
+    `- **${t("adrStatus", dilKodu)}:** ${t("st_" + d.status, dilKodu)}`,
+    `- **${t("adrDate", dilKodu)}:** ${tarih}`,
+    `- **${t("seats", dilKodu)}:** ${koltuk.join(", ")}`,
+  ];
+  const sablon = sablonEtiketi(d.template, dilKodu);
+  if (sablon) meta.push(`- **${t("template", dilKodu)}:** ${sablon}`);
+  bolumler.push(`# ADR: ${d.topic}\n\n${meta.join("\n")}`);
+
+  const baglam = String(d.context ?? "").trim();
+  const dosyalar = Array.isArray(d.context_files) ? d.context_files.filter(Boolean) : [];
+  if (baglam || dosyalar.length) {
+    const parca = [`## ${t("adrContext", dilKodu)}`];
+    if (baglam) parca.push(baglam);
+    if (dosyalar.length) {
+      parca.push(`### ${t("contextFiles", dilKodu)}\n${dosyalar.map((f) => `- \`${f}\``).join("\n")}`);
+    }
+    bolumler.push(parca.join("\n\n"));
+  }
+
+  const kisitlar = (d.messages || []).filter((m) => m.kind === "constraint" && m.body?.text);
+  if (kisitlar.length) {
+    bolumler.push(`## ${t("adrConstraints", dilKodu)}\n\n${kisitlar.map((m) => `- ${m.body.text}`).join("\n")}`);
+  }
+
+  const tumOneriler = (d.messages || []).filter((m) => m.kind === "proposal");
+  const oneriHarita = Object.fromEntries(tumOneriler.map((m) => [m.from, m]));
+  const oneriler = koltuk.map((a) => oneriHarita[a]).filter(Boolean);
+  for (const o of tumOneriler) {
+    if (!oneriler.includes(o)) oneriler.push(o);
+  }
+  if (oneriler.length) {
+    const oneriParcalari = [`## ${t("adrProposals", dilKodu)}`];
+    for (const o of oneriler) {
+      const satirlar = [`### ${o.from}`];
+      for (const alan of ALANLAR) {
+        if (o.body?.[alan]) satirlar.push(`**${t(alan, dilKodu)}:** ${o.body[alan]}`);
+      }
+      oneriParcalari.push(satirlar.join("\n\n"));
+    }
+    bolumler.push(oneriParcalari.join("\n\n"));
+  }
+
+  const final = aktifFinal(d);
+  if (final) {
+    const g = final.body || {};
+    if (yapiliFinalVarMi(g)) {
+      if (finalAnlatisiVarMi(g)) {
+        bolumler.push(`## ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
+      }
+      for (const [alan, etiket] of [
+        ["agreed", "finalAgreed"],
+        ["disagreements", "finalDisagreements"],
+        ["user_decisions", "finalUserDecisions"],
+      ]) {
+        const maddeler = Array.isArray(g[alan]) ? g[alan].filter(Boolean) : [];
+        if (maddeler.length) {
+          bolumler.push(`## ${t(etiket, dilKodu)}\n\n${maddeler.map((x) => `- ${x}`).join("\n")}`);
+        }
+      }
+    } else if (g.content) {
+      bolumler.push(`## ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
+    }
+  }
+
+  const kararNotu = String(d.decision_note ?? "").trim();
+  if (kararNotu) {
+    bolumler.push(`## ${t("finalDecision", dilKodu)}\n\n${kararNotu}`);
+  }
+
+  return bolumler.join("\n\n") + "\n";
+}
+
+function tutumGecmisi(mesajlar, koltukListe = VARSAYILAN_KOLTUKLAR) {
+  const liste = Array.isArray(koltukListe) && koltukListe.length === 2 ? koltukListe : VARSAYILAN_KOLTUKLAR;
+  const sonuc = {};
+  for (const a of liste) sonuc[a] = [];
+  for (const m of mesajlar || []) {
+    if (m.kind === "argument" && m.body?.stance && Object.prototype.hasOwnProperty.call(sonuc, m.from)) {
+      sonuc[m.from].push({ id: m.id, stance: m.body.stance });
+    }
+  }
+  return sonuc;
+}
+
+function mesajAramaMetni(m) {
+  const g = m?.body || {};
+  const parcalar = [m?.from || "", `#${m?.id ?? ""}`, g.content || "", g.text || "", g.note || ""];
+  for (const alan of ["agrees", "disagrees", "agreed", "disagreements", "user_decisions"]) {
+    if (Array.isArray(g[alan])) parcalar.push(...g[alan]);
+  }
+  if (Array.isArray(g.sources)) {
+    for (const k of g.sources) parcalar.push(k?.ref || "", k?.note || "");
+  }
+  return parcalar.join(" ").toLowerCase();
+}
+
+function mesajEslesir(m, f) {
+  if (!f) return true;
+  if (f.yazar && m.from !== f.yazar) return false;
+  if (f.tur) {
+    if (f.tur.startsWith("stance:")) {
+      if (m.body?.stance !== f.tur.slice(7)) return false;
+    } else if (m.kind !== f.tur) {
+      return false;
+    }
+  }
+  const aranan = String(f.q ?? "").trim().toLowerCase();
+  if (aranan && !mesajAramaMetni(m).includes(aranan)) return false;
+  return true;
+}
+
+function akisFiltrele(mesajlar, f) {
+  return (mesajlar || []).filter((m) => mesajEslesir(m, f));
 }
 
 function dilUygula() {
@@ -153,20 +550,28 @@ function dilUygula() {
   document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = t(e.dataset.t); });
   $("secici").setAttribute("aria-label", t("debateSelect"));
   $("dil").textContent = dil === "tr" ? "EN" : "TR";
-  document.title = t("title");
+  if ($("kararNotu")) $("kararNotu").placeholder = t("finalDecisionPlaceholder");
+  if ($("filtreAra")) $("filtreAra").placeholder = t("filterSearchPlaceholder");
+  if ($("koltuk1")) $("koltuk1").title = t("seatHint");
+  if ($("koltuk2")) $("koltuk2").title = t("seatHint");
+  if ($("filtreYazar")) filtreYazarGuncelle($("filtreYazar"), koltuklar(son));
+  document.title = sayfaBasligi(son);
   sonVeri = "";
+  sonListe = "";
+  etaglar.clear();
   hedefCiz();
 }
 
 async function listeYenile(buSurum) {
-  const liste = await api("/api/debates");
+  const liste = await api("/api/debates", undefined, { etag: Boolean(sonListe) });
   if (buSurum !== surum) return false;
+  if (liste === DEGISMEDI) return true;
   const s = $("secici");
   const imza = listeImzasi(liste);
   if (imza !== sonListe) {
     sonListe = imza;
     s.replaceChildren(...liste.map((d) => {
-      const o = el("option", null, `#${d.id} · ${d.topic.slice(0, 60)}`);
+      const o = el("option", null, seciciEtiketi(d));
       o.value = String(d.id);
       return o;
     }));
@@ -177,6 +582,8 @@ async function listeYenile(buSurum) {
     son = null;
     sonVeri = "";
     hedef = null;
+    kararNotuKirli = false;
+    kararNotuTartismaId = null;
     hedefCiz();
   }
   const hedefDeger = secili == null ? "" : String(secili);
@@ -185,11 +592,13 @@ async function listeYenile(buSurum) {
   if (!liste.length) {
     $("tartisma").hidden = true;
     $("moderator").hidden = true;
+    document.title = sayfaBasligi(null);
   }
   return true;
 }
 
-// Markdown alt kümesi: ## başlık, - madde, **kalın**, `kod`. DOM düğümü üretir, HTML yorumlamaz.
+// Markdown alt kümesi: ## başlık, - madde, 1. numaralı liste, ``` kod bloğu, **kalın**, `kod`.
+// DOM düğümü üretir, HTML yorumlamaz.
 // shortcut: iç içe liste, tablo ve bağlantı düz metin kalır; ajanlar bunları sık kullanırsa genişlet.
 function satirIci(e, metin) {
   for (const p of metin.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
@@ -202,16 +611,41 @@ function satirIci(e, metin) {
 
 function metinCiz(metin) {
   const kutu = el("div", "govde");
-  let ul = null, paragraf = null;
+  let ul = null, ol = null, paragraf = null, kodSatirlari = null;
+  const kodKapat = () => {
+    if (kodSatirlari === null) return;
+    const pre = el("pre");
+    pre.append(el("code", null, kodSatirlari.join("\n")));
+    kutu.append(pre);
+    kodSatirlari = null;
+  };
   for (const satir of String(metin ?? "").split("\n")) {
-    const b = /^#{1,6}\s+(.+)$/.exec(satir), m = /^\s*[-*]\s+(.+)$/.exec(satir);
-    if (m) {
-      if (!ul) kutu.append(ul = el("ul"));
-      ul.append(satirIci(el("li"), m[1]));
-      paragraf = null;
+    if (kodSatirlari !== null) {
+      if (/^\s*```\s*$/.test(satir)) { kodKapat(); continue; }
+      kodSatirlari.push(satir);
       continue;
     }
-    ul = null;
+    if (/^\s*```[^`]*$/.test(satir)) {
+      ul = null; ol = null; paragraf = null;
+      kodSatirlari = [];
+      continue;
+    }
+    const b = /^#{1,6}\s+(.+)$/.exec(satir);
+    const m = /^\s*[-*]\s+(.+)$/.exec(satir);
+    const om = /^\s*\d+\.\s+(.+)$/.exec(satir);
+    if (m) {
+      ol = null; paragraf = null;
+      if (!ul) kutu.append(ul = el("ul"));
+      ul.append(satirIci(el("li"), m[1]));
+      continue;
+    }
+    if (om) {
+      ul = null; paragraf = null;
+      if (!ol) kutu.append(ol = el("ol"));
+      ol.append(satirIci(el("li"), om[1]));
+      continue;
+    }
+    ul = null; ol = null;
     if (b) { kutu.append(satirIci(el("h4"), b[1])); paragraf = null; }
     else if (!satir.trim()) paragraf = null;
     else {
@@ -219,6 +653,7 @@ function metinCiz(metin) {
       satirIci(paragraf, satir);
     }
   }
+  kodKapat();
   return kutu;
 }
 
@@ -238,10 +673,10 @@ function sonDurus(mesajlar, ajan) {
 
 function tutumRozet(s) { return el("span", "rozet tutum-" + s, t("s_" + s)); }
 
-function durusCiz(m, ajan) {
+function durusCiz(m, ajan, koltukListe = VARSAYILAN_KOLTUKLAR) {
   const kart = el("div", "kart");
   const ust = el("div", "satir");
-  ust.append(el("strong", "ajan-" + ajan, ajan));
+  ust.append(el("strong", `ajan-${ajan} ${kimlikSinifi(ajan, koltukListe)}`, ajan));
   if (m) {
     const a = el("a", "soluk", `#${m.id}`);
     a.href = "#m" + m.id;
@@ -275,15 +710,167 @@ function kaynakBileseni(govde) {
   return { rozet: b, liste: ul };
 }
 
+function yapiliFinalCiz(g, dilKodu = dil) {
+  const sarici = el("div", "yapili-final");
+  if (finalAnlatisiVarMi(g)) {
+    sarici.append(metinCiz(g.content));
+  }
+  const bolumler = [
+    ["agreed", "finalAgreed", "final-agreed"],
+    ["disagreements", "finalDisagreements", "final-disagreements"],
+    ["user_decisions", "finalUserDecisions", "final-user-decisions"],
+  ];
+  for (const [alan, etiket, sinif] of bolumler) {
+    const maddeler = Array.isArray(g[alan]) ? g[alan].filter(Boolean) : [];
+    if (!maddeler.length) continue;
+    const kutu = el("div", "final-bolum " + sinif);
+    kutu.append(el("h4", null, t(etiket, dilKodu)));
+    const ul = el("ul");
+    for (const madde of maddeler) ul.append(satirIci(el("li"), madde));
+    kutu.append(ul);
+    sarici.append(kutu);
+  }
+  return sarici;
+}
+
+function tutumSeritCiz(mesajlar, dilKodu = dil, koltukListe = VARSAYILAN_KOLTUKLAR) {
+  const liste = Array.isArray(koltukListe) && koltukListe.length === 2 ? koltukListe : VARSAYILAN_KOLTUKLAR;
+  const gecmis = tutumGecmisi(mesajlar, liste);
+  const satirlar = [];
+  for (const a of liste) {
+    const adimlar = gecmis[a];
+    if (!adimlar?.length) continue;
+    const satir = el("div", "tutum-satir");
+    satir.append(el("strong", `ajan-${a} ${kimlikSinifi(a, liste)}`, a));
+    adimlar.forEach((x, idx) => {
+      if (idx > 0) satir.append(el("span", "soluk ok", "→"));
+      const link = el("a", "rozet tutum-" + x.stance, t("s_" + x.stance, dilKodu));
+      link.href = "#m" + x.id;
+      satir.append(link);
+    });
+    satirlar.push(satir);
+  }
+  return satirlar;
+}
+
+function ajanlariCiz(d, aktif, dilKodu = dil) {
+  const koltuk = koltuklar(d);
+  return koltuk.map((a) => {
+    const bilgi = d.agents?.[a] || {};
+    const kutu = el("div", `ajan ajan-${a} ${kimlikSinifi(a, koltuk)}`);
+    kutu.append(el("strong", null, a));
+    const parcalar = [];
+    if (d.pending?.[a]?.length) parcalar.push(t("mustReply", dilKodu));
+    else if (bilgi.action) parcalar.push(t("turn", dilKodu));
+    if (aktif) parcalar.push(bagli(bilgi) ? t("waiting", dilKodu) : t("offline", dilKodu));
+    kutu.append(el("span", "soluk", parcalar.join(" · ")));
+    return kutu;
+  });
+}
+
+function karsilastirmaCiz(d, aktif, dilKodu = dil) {
+  const koltuk = koltuklar(d);
+  const oneriler = Object.fromEntries((d.messages || []).filter((m) => m.kind === "proposal").map((m) => [m.from, m]));
+  if (!Object.keys(oneriler).length) {
+    return el("p", "soluk", t("notYet", dilKodu));
+  }
+  const tablo = el("div", "tablo");
+  tablo.append(
+    el("div", "hucre bas"),
+    ...koltuk.map((a) => el("div", `hucre bas ajan-${a} ${kimlikSinifi(a, koltuk)}`, a)),
+  );
+  for (const alan of ALANLAR) {
+    tablo.append(el("div", "hucre alan", t(alan, dilKodu)));
+    for (const [idx, a] of koltuk.entries()) {
+      const h = el("div", `hucre koltuk-${idx}`);
+      if (alan === ALANLAR[0] && oneriler[a]) h.id = "m" + oneriler[a].id;
+      h.append(metinCiz(oneriler[a]?.body?.[alan] ?? "…"));
+      h.dataset.ajan = a;
+      tablo.append(h);
+    }
+  }
+  tablo.append(el("div", "hucre alan"));
+  for (const [idx, a] of koltuk.entries()) {
+    const h = el("div", `hucre koltuk-${idx}`);
+    h.dataset.ajan = a;
+    if (oneriler[a]) {
+      const kaynak = kaynakBileseni(oneriler[a].body);
+      h.append(kaynak.rozet);
+      if (aktif) h.append(itirazDugmesi(oneriler[a]));
+      if (kaynak.liste) h.append(kaynak.liste);
+    }
+    tablo.append(h);
+  }
+  return tablo;
+}
+
+function filtreYazarGuncelle(seciciEl, koltukListe = VARSAYILAN_KOLTUKLAR, dilKodu = dil) {
+  if (!seciciEl) return "";
+  const liste = Array.isArray(koltukListe) && koltukListe.length === 2 ? koltukListe : VARSAYILAN_KOLTUKLAR;
+  const gecerli = ["", ...liste, "user"];
+  if (!gecerli.includes(filtre.yazar)) filtre.yazar = "";
+  const secenekler = [];
+  const tum = el("option", null, t("filterAllAuthors", dilKodu));
+  tum.value = "";
+  secenekler.push(tum);
+  for (const a of liste) {
+    const o = el("option", null, a.charAt(0).toUpperCase() + a.slice(1));
+    o.value = a;
+    secenekler.push(o);
+  }
+  const sen = el("option", null, t("user", dilKodu));
+  sen.value = "user";
+  secenekler.push(sen);
+  seciciEl.replaceChildren(...secenekler);
+  seciciEl.value = filtre.yazar;
+  return filtre.yazar;
+}
+
+function filtreSifirla() {
+  filtre.q = "";
+  filtre.yazar = "";
+  filtre.tur = "";
+  if ($("filtreAra")) $("filtreAra").value = "";
+  if ($("filtreYazar")) $("filtreYazar").value = "";
+  if ($("filtreTur")) $("filtreTur").value = "";
+}
+
+function akisCiz(d) {
+  if (!d) return;
+  const aktif = !["closed", "unresolved"].includes(d.status);
+  const final = aktifFinal(d);
+  const tumAkis = d.messages.filter((m) => m.kind !== "proposal" && m.kind !== "constraint" && m !== final);
+  const filtreAktif = Boolean(filtre.q.trim() || filtre.yazar || filtre.tur);
+  const gosterilen = filtreAktif ? akisFiltrele(tumAkis, filtre) : tumAkis;
+  if ($("filtreSayac")) {
+    $("filtreSayac").textContent = filtreAktif ? `${gosterilen.length} / ${tumAkis.length}` : "";
+  }
+  if ($("filtreTemizle")) {
+    $("filtreTemizle").hidden = !filtreAktif;
+  }
+  if (filtreAktif && !gosterilen.length) {
+    $("akis").replaceChildren(el("li", "soluk filtre-bos", t("filterEmpty")));
+    return;
+  }
+  const koltuk = koltuklar(d);
+  $("akis").replaceChildren(...gosterilen.map((m) => mesajCiz(m, aktif, { koltuklar: koltuk })));
+}
+
 function ciz(d) {
   $("tartisma").hidden = false;
+  document.title = sayfaBasligi(d);
+  const koltuk = koltuklar(d);
   const aktif = !["closed", "unresolved"].includes(d.status);
+  const bitti = d.status === "closed" || d.status === "unresolved";
   const final = aktifFinal(d);
   $("baslikKonu").textContent = d.topic;
   const rozet = $("durumRozet");
   rozet.textContent = t("st_" + d.status) + (d.paused ? ` · ${t("paused")}` : "");
   rozet.className = "rozet durum-" + d.status;
-  const tur = Math.max(...AJANLAR.map((a) => d.agents[a].round));
+  const sablonMetni = sablonEtiketi(d.template);
+  $("sablonRozet").hidden = !sablonMetni;
+  $("sablonRozet").textContent = sablonMetni;
+  const tur = Math.max(...koltuk.map((a) => d.agents?.[a]?.round ?? 0));
   $("turBilgi").textContent = d.status === "blind" || !aktif ? "" : `${t("round")} ${Math.min(tur, d.max_rounds)} / ${d.max_rounds}`;
   $("duraklat").hidden = !aktif || !!d.paused;
   $("devam").hidden = !aktif || !d.paused;
@@ -292,65 +879,80 @@ function ciz(d) {
   $("indirKarar").hidden = !final;
   $("sil").hidden = aktif;
 
-  $("katil").hidden = !aktif || AJANLAR.every((a) => bagli(d.agents[a]));
-  $("katil").textContent = `${t("joinHint")} "join debate ${d.id}"`;
-  $("ajanlar").replaceChildren(...AJANLAR.map((a) => {
-    const bilgi = d.agents[a];
-    const kutu = el("div", "ajan ajan-" + a);
-    kutu.append(el("strong", null, a));
-    const parcalar = [];
-    if (d.pending[a].length) parcalar.push(t("mustReply"));
-    else if (bilgi.action) parcalar.push(t("turn"));
-    if (aktif) parcalar.push(bagli(bilgi) ? t("waiting") : t("offline"));
-    kutu.append(el("span", "soluk", parcalar.join(" · ")));
-    return kutu;
-  }));
+  const katil = $("katil");
+  katil.hidden = !aktif || koltuk.every((a) => bagli(d.agents?.[a]));
+  const komut = katilKomutu(d.id);
+  katil.replaceChildren(
+    el("span", null, `${t("joinHint")} "${komut}"`),
+    kopyalaDugmesi(() => komut),
+  );
+  $("ajanlar").replaceChildren(...ajanlariCiz(d, aktif));
+
+  // Başlangıç bağlamı ve referans dosyalar
+  const baglamMetni = String(d.context ?? "").trim();
+  const baglamDosyalar = Array.isArray(d.context_files) ? d.context_files.filter(Boolean) : [];
+  const baglamKutu = $("baglamKutu");
+  if (baglamMetni || baglamDosyalar.length) {
+    baglamKutu.hidden = false;
+    const cocuklar = [];
+    if (baglamMetni) {
+      cocuklar.push(el("h4", null, t("adrContext")), metinCiz(baglamMetni));
+    }
+    if (baglamDosyalar.length) {
+      cocuklar.push(el("h4", null, t("contextFiles")));
+      const ul = el("ul", "dosya-liste");
+      for (const dosya of baglamDosyalar) {
+        const li = el("li");
+        li.append(el("code", null, dosya));
+        ul.append(li);
+      }
+      cocuklar.push(ul);
+    }
+    baglamKutu.replaceChildren(...cocuklar);
+  } else {
+    baglamKutu.hidden = true;
+    baglamKutu.replaceChildren();
+  }
 
   const kisitlar = d.messages.filter((m) => m.kind === "constraint");
   $("kisitlar").replaceChildren(...kisitlar.map((m) => el("li", null, `${t("constraint")}: ${m.body.text}`)));
 
   $("sonucBolum").hidden = !final;
-  $("sonuc").replaceChildren(...(final ? [mesajCiz(final, aktif)] : []));
+  $("sonuc").replaceChildren(...(final ? [mesajCiz(final, aktif, { kopyalaMetni: finalKopyaMetni(d), koltuklar: koltuk })] : []));
 
-  const duruslar = AJANLAR.map((a) => sonDurus(d.messages, a));
-  $("durusBolum").hidden = !duruslar.some(Boolean);
-  $("durus").replaceChildren(...AJANLAR.map((a, i) => durusCiz(duruslar[i], a)));
-
-  // Kör öneriler yan yana, alan alan.
-  const oneriler = Object.fromEntries(d.messages.filter((m) => m.kind === "proposal").map((m) => [m.from, m]));
-  const k = $("karsilastirma");
-  if (!Object.keys(oneriler).length) {
-    k.replaceChildren(el("p", "soluk", t("notYet")));
-  } else {
-    const tablo = el("div", "tablo");
-    tablo.append(el("div", "hucre bas"), ...AJANLAR.map((a) => el("div", "hucre bas ajan-" + a, a)));
-    for (const alan of ALANLAR) {
-      tablo.append(el("div", "hucre alan", t(alan)));
-      for (const a of AJANLAR) {
-        const h = el("div", "hucre");
-        if (alan === ALANLAR[0] && oneriler[a]) h.id = "m" + oneriler[a].id;
-        h.append(metinCiz(oneriler[a]?.body[alan] ?? "…"));
-        h.dataset.ajan = a;
-        tablo.append(h);
-      }
+  // Moderatör "Nihai Karar" bölümü: yalnızca bitmiş tartışmalarda; yazarken kullanıcının girdisini ezme.
+  $("kararNotuBolum").hidden = !bitti;
+  if (bitti) {
+    const alan = $("kararNotu");
+    if (kararNotuTartismaId !== d.id) {
+      kararNotuTartismaId = d.id;
+      kararNotuKirli = false;
+      alan.value = d.decision_note || "";
+    } else if (!kararNotuKirli && document.activeElement !== alan) {
+      alan.value = d.decision_note || "";
     }
-    tablo.append(el("div", "hucre alan"));
-    for (const a of AJANLAR) {
-      const h = el("div", "hucre");
-      h.dataset.ajan = a;
-      if (oneriler[a]) {
-        const kaynak = kaynakBileseni(oneriler[a].body);
-        h.append(kaynak.rozet);
-        if (aktif) h.append(itirazDugmesi(oneriler[a]));
-        if (kaynak.liste) h.append(kaynak.liste);
-      }
-      tablo.append(h);
+    const bilgi = $("kararNotuBilgi");
+    if (d.decision_at) {
+      bilgi.textContent = `${t("decisionSaved")}: ${zamanBicimle(d.decision_at)}`;
+    } else if (!kararNotuKirli) {
+      bilgi.textContent = "";
     }
-    k.replaceChildren(tablo);
   }
 
-  const akis = d.messages.filter((m) => m.kind !== "proposal" && m.kind !== "constraint" && m !== final);
-  $("akis").replaceChildren(...akis.map((m) => mesajCiz(m, aktif)));
+  const duruslar = koltuk.map((a) => sonDurus(d.messages, a));
+  $("durusBolum").hidden = !duruslar.some(Boolean);
+  $("durus").replaceChildren(...koltuk.map((a, i) => durusCiz(duruslar[i], a, koltuk)));
+
+  // Kör öneriler yan yana, alan alan.
+  $("karsilastirma").replaceChildren(karsilastirmaCiz(d, aktif));
+
+  // Tutum çizelgesi şeridi
+  const seritSatirlari = tutumSeritCiz(d.messages, dil, koltuk);
+  $("tutumSerit").hidden = !seritSatirlari.length;
+  $("tutumSerit").replaceChildren(...seritSatirlari);
+
+  filtreYazarGuncelle($("filtreYazar"), koltuk);
+  akisCiz(d);
 }
 
 function itirazDugmesi(m) {
@@ -364,8 +966,9 @@ function itirazDugmesi(m) {
   return b;
 }
 
-function mesajCiz(m, aktif) {
-  const li = el("li", "mesaj mesaj-" + m.from);
+function mesajCiz(m, aktif, secenek = {}) {
+  const koltukListe = secenek.koltuklar || VARSAYILAN_KOLTUKLAR;
+  const li = el("li", `mesaj mesaj-${m.from} ${kimlikSinifi(m.from, koltukListe)}`);
   li.id = "m" + m.id;
   const ust = el("div", "satir");
   ust.append(el("strong", null, m.from === "user" ? t("user") : m.from), el("span", "soluk", `#${m.id} · ${t("k_" + m.kind)}`));
@@ -380,10 +983,22 @@ function mesajCiz(m, aktif) {
   const kaynak = m.kind === "argument" ? kaynakBileseni(g) : null;
   if (kaynak) ust.append(kaynak.rozet);
   ust.append(el("span", "bosluk"));
+  const zamanMetni = zamanBicimle(m.created_at);
+  if (zamanMetni) {
+    const z = el("time", "soluk zaman", zamanMetni);
+    z.setAttribute("datetime", String(m.created_at));
+    z.setAttribute("title", new Date(m.created_at).toLocaleString(dil === "tr" ? "tr-TR" : "en-US"));
+    ust.append(z);
+  }
+  if (secenek.kopyalaMetni) ust.append(kopyalaDugmesi(() => secenek.kopyalaMetni));
   if (aktif && m.from !== "user") ust.append(itirazDugmesi(m));
   li.append(ust);
   if (kaynak?.liste) li.append(kaynak.liste);
-  li.append(metinCiz(g.content ?? g.text ?? g.note ?? ""), ...maddelerCiz(g));
+  if (m.kind === "final" && yapiliFinalVarMi(g)) {
+    li.append(yapiliFinalCiz(g));
+  } else {
+    li.append(metinCiz(g.content ?? g.text ?? g.note ?? ""), ...maddelerCiz(g));
+  }
   return li;
 }
 
@@ -413,12 +1028,22 @@ async function yenile() {
       $("tartisma").hidden = true;
       $("moderator").hidden = true;
       $("baglanti").hidden = true;
+      document.title = sayfaBasligi(null);
       if (yenilemeHatasi) { $("hata").textContent = ""; yenilemeHatasi = false; }
       return;
     }
     const istenen = secili;
-    const d = await api(`/api/debates/${istenen}`);
+    const d = await api(`/api/debates/${istenen}`, undefined, { etag: Boolean(sonVeri) });
     if (buSurum !== surum || istenen !== secili) return; // bu sırada başka tartışma seçildi: geç gelen cevabı at
+    if (d === DEGISMEDI) {
+      if (son) {
+        const imza = veriImzasi(son);
+        if (imza !== sonVeri) { sonVeri = imza; ciz(son); }
+      }
+      $("baglanti").hidden = true;
+      if (yenilemeHatasi) { $("hata").textContent = ""; yenilemeHatasi = false; }
+      return;
+    }
     son = d;
     const imza = veriImzasi(d);
     if (imza !== sonVeri) { sonVeri = imza; ciz(d); }
@@ -455,7 +1080,32 @@ function indir(ad, metin, tur) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-if (typeof document !== "undefined") {
+function secDebate(id) {
+  const num = Number(id);
+  if (!Number.isFinite(num) || num <= 0) return;
+  secili = num;
+  son = null;
+  sonVeri = "";
+  etaglar.clear();
+  hedef = null;
+  kararNotuKirli = false;
+  kararNotuTartismaId = null;
+  if (typeof document !== "undefined") {
+    filtreSifirla();
+    if ($("hedef")) hedefCiz();
+    if ($("secici")) $("secici").value = String(num);
+    yenile();
+  }
+}
+
+function baslat() {
+  if (typeof window !== "undefined") {
+    window.__MASA_APP__ = { secDebate };
+    if (window.__MASA_INITIAL_DEBATE__ != null) {
+      const baslangic = Number(window.__MASA_INITIAL_DEBATE__);
+      if (Number.isFinite(baslangic) && baslangic > 0) secili = baslangic;
+    }
+  }
   $("dil").addEventListener("click", () => {
     dil = dil === "tr" ? "en" : "tr";
     try { localStorage.setItem("masa.dil", dil); } catch { /* yoksay */ }
@@ -464,12 +1114,7 @@ if (typeof document !== "undefined") {
   });
   $("yeniAc").addEventListener("click", () => { $("yeniForm").hidden = !$("yeniForm").hidden; $("konu").focus(); });
   $("secici").addEventListener("change", (e) => {
-    secili = Number(e.target.value);
-    son = null;
-    sonVeri = "";
-    hedef = null;
-    hedefCiz();
-    yenile();
+    secDebate(e.target.value);
   });
   $("yeniForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -477,20 +1122,69 @@ if (typeof document !== "undefined") {
     await kilitle(dugme, async () => {
       $("hata").textContent = "";
       try {
-        const r = await api("/api/debates", {
-          topic: $("konu").value, max_rounds: Number($("tur").value), step_mode: $("adim").checked,
+        const yuk = yeniTartismaYuk({
+          topic: $("konu").value,
+          max_rounds: Number($("tur").value),
+          step_mode: $("adim").checked,
+          seats: [$("koltuk1").value, $("koltuk2").value],
+          template: $("sablon").value,
+          context: $("baglam").value,
+          context_files: $("baglamDosyalar").value,
+          constraints: $("baslangicKisitlar").value,
         });
+        const r = await api("/api/debates", yuk);
         secili = r.id;
         son = null;
         sonVeri = "";
+        sonListe = "";
+        etaglar.clear();
         hedef = null;
+        kararNotuKirli = false;
+        kararNotuTartismaId = null;
+        filtreSifirla();
         hedefCiz();
         $("konu").value = "";
+        $("koltuk1").value = VARSAYILAN_KOLTUKLAR[0];
+        $("koltuk2").value = VARSAYILAN_KOLTUKLAR[1];
+        $("sablon").value = "";
+        $("baglam").value = "";
+        $("baglamDosyalar").value = "";
+        $("baslangicKisitlar").value = "";
+        $("baglamDetay").open = false;
         $("yeniForm").hidden = true;
         yenile();
       } catch (err) { $("hata").textContent = err.message; }
     });
   });
+  $("kararNotu").addEventListener("input", () => { kararNotuKirli = true; });
+  $("kararNotu").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("kararNotuForm").requestSubmit();
+  });
+  $("kararNotuForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!son) return;
+    const dugme = $("kararNotuKaydet");
+    await kilitle(dugme, async () => {
+      if (!son) return;
+      const did = son.id;
+      $("hata").textContent = "";
+      try {
+        const r = await api(`/api/debates/${did}/decision`, { note: $("kararNotu").value });
+        kararNotuKirli = false;
+        kararNotuTartismaId = did;
+        $("kararNotu").value = r.decision_note || "";
+        $("kararNotuBilgi").textContent = r.decision_at
+          ? `${t("decisionSaved")}: ${zamanBicimle(r.decision_at)}`
+          : t("decisionCleared");
+        etaglar.delete(`/api/debates/${did}`);
+        yenile();
+      } catch (err) { $("hata").textContent = err.message; }
+    });
+  });
+  $("filtreAra").addEventListener("input", (e) => { filtre.q = e.target.value; akisCiz(son); });
+  $("filtreYazar").addEventListener("change", (e) => { filtre.yazar = e.target.value; akisCiz(son); });
+  $("filtreTur").addEventListener("change", (e) => { filtre.tur = e.target.value; akisCiz(son); });
+  $("filtreTemizle").addEventListener("click", () => { filtreSifirla(); akisCiz(son); });
   document.querySelectorAll('input[name="tur"]').forEach((r) => r.addEventListener("change", hedefCiz));
   $("moderator").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -513,6 +1207,12 @@ if (typeof document !== "undefined") {
   $("mesaj").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("moderator").requestSubmit();
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && hedef) {
+      hedef = null;
+      hedefCiz();
+    }
+  });
   for (const [id, eylem] of [["duraklat", "pause"], ["devam", "resume"], ["kapat", "close"]]) {
     $(id).addEventListener("click", async () => {
       const dugme = $(id);
@@ -533,6 +1233,12 @@ if (typeof document !== "undefined") {
     if (!md) return;
     indir(kararDosyaAdi(son.id, dil), md, "text/markdown");
   });
+  $("indirAdr").addEventListener("click", () => {
+    if (!son) return;
+    const md = adrMarkdown(son, dil);
+    if (!md) return;
+    indir(adrDosyaAdi(son.id), md, "text/markdown");
+  });
   $("indirTum").addEventListener("click", () => {
     if (!son) return;
     indir(`debate-${son.id}.json`, JSON.stringify(son, null, 2), "application/json");
@@ -550,7 +1256,12 @@ if (typeof document !== "undefined") {
         secili = null;
         son = null;
         sonVeri = "";
+        sonListe = "";
+        etaglar.clear();
         hedef = null;
+        kararNotuKirli = false;
+        kararNotuTartismaId = null;
+        filtreSifirla();
         hedefCiz();
         yenile();
       } catch (err) { $("hata").textContent = err.message; }
@@ -569,16 +1280,46 @@ if (typeof document !== "undefined") {
     e.target.addEventListener("pointerup", () => e.target.removeEventListener("pointermove", tasi), { once: true });
   });
 
+  function yoklamaPlanla() {
+    if (yoklamaZamanlayici) clearTimeout(yoklamaZamanlayici);
+    const sure = yoklamaAraligi(document.visibilityState);
+    yoklamaZamanlayici = setTimeout(async () => {
+      yoklamaZamanlayici = null;
+      if (aktifIstek === 0) await yenile();
+      yoklamaPlanla();
+    }, sure);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && aktifIstek === 0) yenile();
+    yoklamaPlanla();
+  });
+
   dilUygula();
-  yenile();
-  setInterval(() => { if (aktifIstek === 0) yenile(); }, 2000);
+  yenile().finally(yoklamaPlanla);
+}
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", baslat, { once: true });
+  } else {
+    baslat();
+  }
 }
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    METIN, ALANLAR, AJANLAR, AgHatasi,
-    yas, bagli, veriImzasi, listeImzasi,
+    METIN, ALANLAR, VARSAYILAN_KOLTUKLAR, AJANLAR, SABLON_ANAHTARLARI,
+    YOKLAMA_ACIK_MS, YOKLAMA_GIZLI_MS, DEGISMEDI, AgHatasi,
+    varsayilanDil, yoklamaAraligi, api, secDebate, yas, bagli,
+    koltuklar, varsayilanKoltukMu, kimlikSinifi, veriImzasi, listeImzasi,
+    sablonEtiketi, satirlariAyir, yeniTartismaYuk,
+    seciciEtiketi, sayfaBasligi, katilKomutu,
+    yapiliFinalVarMi, sentezFinalMetni, finalAnlatisiVarMi, finalMetniBicimle, finalKopyaMetni,
+    zamanBicimle, panoyaKopyala, kopyalaDugmesi,
     aktifFinal, finalYaniti, kararDosyaAdi, kararMarkdown,
-    satirIci, metinCiz, kaynakBileseni, mesajCiz,
+    adrDosyaAdi, adrMarkdown,
+    tutumGecmisi, tutumSeritCiz, ajanlariCiz, durusCiz, karsilastirmaCiz, filtreYazarGuncelle,
+    mesajEslesir, akisFiltrele,
+    satirIci, metinCiz, yapiliFinalCiz, kaynakBileseni, mesajCiz,
   };
 }

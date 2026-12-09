@@ -1,8 +1,10 @@
 """`debate` komutu.
 
 Ajanlar için:   debate wait [id] [--after N]   debate history [id]
-Kullanıcı için: debate ui | debate open "topic" | debate intervene [id] question|objection|constraint "text" [--reply-to N]
-                debate pause|resume|close [id] | debate delete id | debate active
+Kullanıcı için: debate ui | debate open "topic" [--seats a,b] [--context ...] [--file ...] [--template ...] [--constraint ...]
+                debate intervene [id] question|objection|constraint "text" [--reply-to N]
+                debate pause|resume|close [id] | debate delete id | debate active | debate list
+                debate export id [--format md|json|adr] [-o path] | debate doctor | debate --version
 
 `debate wait` arka planda çalıştırılmak içindir: sıra gelince ya da moderatör yazınca JSON basıp
 sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
@@ -11,23 +13,41 @@ sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
 from __future__ import annotations
 
 import argparse
+from importlib import metadata, util as importlib_util
 import json
 import os
+from pathlib import Path
+import sqlite3
 import sys
 import time
+from typing import Any
 
-from . import db
+from . import db, export
 
 
 def _yazdir(veri) -> None:
     print(json.dumps(veri, ensure_ascii=False, indent=1))
 
 
+def _surum() -> str:
+    try:
+        return metadata.version("debate-table")
+    except metadata.PackageNotFoundError:
+        return "0.0.0"
+
+
 def _kimlik(arg: str | None) -> str:
-    kimlik = arg or os.environ.get("DEBATE_IDENTITY")
-    if not kimlik:
-        raise db.MasaHatasi("No identity: pass --identity claude|gemini or set DEBATE_IDENTITY.")
-    return kimlik
+    kimlik = arg if arg is not None else os.environ.get("DEBATE_IDENTITY")
+    if not kimlik or not kimlik.strip():
+        raise db.MasaHatasi("No identity: pass --identity <seat> or set DEBATE_IDENTITY.")
+    return db.kimlik_dogrula(kimlik)
+
+
+def _koltuk_ayristir(deger: str | None) -> tuple[str, str] | None:
+    if deger is None:
+        return None
+    parcalar = [p.strip() for p in deger.split(",")]
+    return db.koltuklari_dogrula(parcalar)
 
 
 def _id(arg: int | None) -> int:
@@ -42,6 +62,140 @@ def _id(arg: int | None) -> int:
     return aktif[0]["id"]
 
 
+def _gecmis_zenginlestir(veri: dict[str, Any]) -> dict[str, Any]:
+    sablon = veri.get("template") or ""
+    rehber = (
+        db.TARTISMA_SABLONLARI[sablon]["guidance"]
+        if sablon in db.TARTISMA_SABLONLARI
+        else ""
+    )
+    return {
+        **veri,
+        "debate_template": sablon,
+        "debate_template_guidance": rehber,
+    }
+
+
+def _liste_bicimle(tartismalar: list[dict[str, Any]]) -> str:
+    if not tartismalar:
+        return "No debates found."
+    satirlar: list[str] = []
+    for t in tartismalar:
+        durum = t["status"]
+        if t.get("paused"):
+            durum = f"{durum} (paused)"
+        koltuklar = tuple(t.get("seats") or db.VARSAYILAN_KOLTUKLAR)
+        koltuk_etiket = (
+            f"  [{koltuklar[0]} vs {koltuklar[1]}]"
+            if koltuklar != db.VARSAYILAN_KOLTUKLAR
+            else ""
+        )
+        sablon = f"  [{t['template']}]" if t.get("template") else ""
+        satirlar.append(f"#{t['id']}  {durum}{koltuk_etiket}{sablon}  {t['topic']}")
+    return "\n".join(satirlar)
+
+
+def _en_yakin_dizin(yol: Path) -> Path | None:
+    dizin = yol.parent
+    while True:
+        if dizin.exists():
+            return dizin
+        ust = dizin.parent
+        if ust == dizin:
+            return None
+        dizin = ust
+
+
+def doktor() -> tuple[bool, str]:
+    """Çalışma ortamını, veritabanını ve bağımlılıkları denetler."""
+    satirlar: list[str] = ["Debate Table Doctor", ""]
+    saglikli = True
+
+    def ekle(seviye: str, ad: str, detay: str) -> None:
+        nonlocal saglikli
+        if seviye == "FAIL":
+            saglikli = False
+        satirlar.append(f"[{seviye}] {ad}: {detay}")
+
+    # 1. Python sürümü
+    py_surum = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    if sys.version_info >= (3, 11):
+        ekle("OK", "Python", py_surum)
+    else:
+        ekle("FAIL", "Python", f"{py_surum} (requires >= 3.11)")
+
+    # 2. Paket sürümü
+    try:
+        paket_surum = metadata.version("debate-table")
+        ekle("OK", "Package", f"debate-table {paket_surum}")
+    except metadata.PackageNotFoundError:
+        ekle("WARN", "Package", "debate-table metadata not found (fallback 0.0.0)")
+
+    # 3. Veritabanı yolu ve okuma/yazma erişimi + 4. SQLite şema user_version
+    env_db = os.environ.get("DEBATE_DB")
+    yol = db.db_yolu()
+    kaynak = "DEBATE_DB" if env_db else "default"
+    if yol.exists():
+        if yol.is_dir():
+            ekle("FAIL", "Database", f"{yol} ({kaynak}) is a directory, not a file")
+            ekle("FAIL", "SQLite schema", "cannot inspect schema")
+        else:
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = sqlite3.connect(yol, timeout=2.0)
+                sema = conn.execute("PRAGMA user_version").fetchone()[0]
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("ROLLBACK")
+                ekle("OK", "Database", f"{yol} ({kaynak}, readable & writable)")
+                if sema == db.SEMA_SURUMU:
+                    ekle("OK", "SQLite schema", f"user_version={sema} (current)")
+                elif 0 < sema < db.SEMA_SURUMU:
+                    ekle("WARN", "SQLite schema", f"user_version={sema} (will migrate to {db.SEMA_SURUMU} on next write)")
+                elif sema == 0:
+                    ekle("WARN", "SQLite schema", f"user_version=0 (uninitialized; expected {db.SEMA_SURUMU})")
+                else:
+                    ekle("FAIL", "SQLite schema", f"user_version={sema} (newer than supported {db.SEMA_SURUMU})")
+            except (sqlite3.Error, OSError) as e:
+                ekle("FAIL", "Database", f"{yol} ({kaynak}) not accessible: {e}")
+                ekle("FAIL", "SQLite schema", f"cannot read user_version: {e}")
+            finally:
+                if conn is not None:
+                    conn.close()
+    else:
+        ust = _en_yakin_dizin(yol)
+        if ust is not None and ust.is_dir() and os.access(ust, os.W_OK):
+            ekle("OK", "Database", f"{yol} ({kaynak}, not created yet; parent writable)")
+            ekle("INFO", "SQLite schema", f"not initialized yet (will create v{db.SEMA_SURUMU})")
+        else:
+            ekle("FAIL", "Database", f"{yol} ({kaynak}, parent directory not writable)")
+            ekle("INFO", "SQLite schema", f"not initialized (expected v{db.SEMA_SURUMU})")
+
+    # 5. DEBATE_IDENTITY
+    kimlik = os.environ.get("DEBATE_IDENTITY")
+    if not kimlik:
+        ekle("INFO", "DEBATE_IDENTITY", "not set (required only for agent/MCP mode)")
+    else:
+        try:
+            temiz = db.kimlik_dogrula(kimlik)
+            ekle("OK", "DEBATE_IDENTITY", temiz)
+        except db.MasaHatasi as e:
+            ekle("WARN", "DEBATE_IDENTITY", f"{kimlik!r} ({e})")
+
+    # 6. mcp paketi
+    if importlib_util.find_spec("mcp") is not None:
+        try:
+            mcp_surum = metadata.version("mcp")
+        except metadata.PackageNotFoundError:
+            mcp_surum = "installed"
+        ekle("OK", "MCP package", f"mcp {mcp_surum}")
+    else:
+        ekle("FAIL", "MCP package", "mcp is not installed")
+
+    satirlar.append("")
+    satirlar.append("Status: healthy" if saglikli else "Status: unhealthy (critical check failed)")
+    return saglikli, "\n".join(satirlar)
+
+
 def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, aralik: float = 1.0) -> dict:
     bitis = time.monotonic() + en_fazla
     son_nabiz: float | None = None
@@ -53,6 +207,13 @@ def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, arali
             db.nabiz(debate_id, kimlik)
             son_nabiz = simdi
         if d["ready"]:
+            if d["state"] == "finished":
+                ozet = db.gecmis(debate_id, kimlik)
+                d = {
+                    **d,
+                    "decision_note": ozet["decision_note"],
+                    "decision_at": ozet["decision_at"],
+                }
             return d
         if simdi >= bitis:
             # Sonsuza kadar asılı kalmasın; ajan isterse aynı --after ile tekrar başlatır.
@@ -65,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # pyright: ignore  # Windows konsolu Türkçe karakterde patlamasın
 
     p = argparse.ArgumentParser(prog="debate")
+    p.add_argument("-V", "--version", action="version", version=f"debate-table {_surum()}")
     alt = p.add_subparsers(dest="komut", required=True)
 
     b = alt.add_parser("wait", help="Wait until it is your turn or the moderator writes (run in the background)")
@@ -81,6 +243,25 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("topic")
     a.add_argument("--rounds", type=int, default=db.VARSAYILAN_TUR)
     a.add_argument("--step", action="store_true", help="Pause after every round")
+    a.add_argument(
+        "--seats",
+        default=None,
+        help="Comma-separated 2 participant seat IDs (default: claude,gemini)",
+    )
+    a.add_argument("--context", default="", help="Initial context or brief for the debate")
+    a.add_argument("--file", action="append", dest="files", help="Read-only reference file path (repeatable)")
+    a.add_argument(
+        "--template",
+        choices=tuple(db.TARTISMA_SABLONLARI),
+        default="",
+        help="Debate template (architecture, critique, tradeoff)",
+    )
+    a.add_argument(
+        "--constraint",
+        action="append",
+        dest="constraints",
+        help="Initial moderator constraint (repeatable)",
+    )
 
     r = alt.add_parser("intervene", help="Step in as the moderator")
     r.add_argument("id", type=int, nargs="?")
@@ -93,6 +274,17 @@ def main(argv: list[str] | None = None) -> int:
     # Kalıcı silme: numara zorunlu, "tek aktif tartışma" tahmini yapılmaz.
     alt.add_parser("delete", help="Permanently delete a finished debate").add_argument("id", type=int)
     alt.add_parser("active", help="List the active debates")
+
+    ls = alt.add_parser("list", help="List all debates (including finished ones)")
+    ls.add_argument("--json", action="store_true", dest="as_json", help="Output as JSON")
+
+    ex = alt.add_parser("export", help="Export a debate to Markdown, JSON, or ADR")
+    ex.add_argument("id", type=int)
+    ex.add_argument("-f", "--format", choices=export.BICIMLER, default="md", help="Export format (default: md)")
+    ex.add_argument("-o", "--output", help="Write output to a file instead of stdout")
+
+    alt.add_parser("doctor", help="Run environment and database diagnostics")
+
     u = alt.add_parser("ui", help="Open the moderator UI in the browser")
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
@@ -102,9 +294,25 @@ def main(argv: list[str] | None = None) -> int:
         if x.komut == "wait":
             _yazdir(bekle(_id(x.id), _kimlik(x.identity), x.after, x.max_wait))
         elif x.komut == "history":
-            _yazdir(db.gecmis(_id(x.id), _kimlik(x.identity)))
+            _yazdir(_gecmis_zenginlestir(db.gecmis(_id(x.id), _kimlik(x.identity))))
         elif x.komut == "open":
-            _yazdir({"debate_id": db.tartisma_ac(x.topic, x.rounds, x.step)})
+            koltuklar = _koltuk_ayristir(x.seats)
+            did = db.tartisma_ac(
+                x.topic,
+                x.rounds,
+                x.step,
+                seats=koltuklar,
+                context=x.context,
+                context_files=x.files,
+                template=x.template,
+                constraints=x.constraints,
+            )
+            _yazdir(
+                {
+                    "debate_id": did,
+                    "seats": list(koltuklar or db.VARSAYILAN_KOLTUKLAR),
+                }
+            )
         elif x.komut == "intervene":
             _yazdir({"message_id": db.moderator_yaz(_id(x.id), x.kind, x.text, x.reply_to)})
         elif x.komut in ("pause", "resume"):
@@ -118,11 +326,28 @@ def main(argv: list[str] | None = None) -> int:
             _yazdir({"ok": True})
         elif x.komut == "active":
             _yazdir(db.aktif_tartismalar())
+        elif x.komut == "list":
+            liste = db.tartismalar()
+            if x.as_json:
+                _yazdir(liste)
+            else:
+                print(_liste_bicimle(liste))
+        elif x.komut == "export":
+            metin = export.disa_aktar(db.kullanici_gorunumu(x.id), x.format)
+            if x.output:
+                Path(x.output).write_text(metin, encoding="utf-8")
+                print(f"Exported debate #{x.id} ({x.format}) to {x.output}")
+            else:
+                sys.stdout.write(metin)
+        elif x.komut == "doctor":
+            saglikli, rapor = doktor()
+            print(rapor)
+            return 0 if saglikli else 1
         elif x.komut == "ui":
             from . import ui
 
             ui.calistir(x.port, not x.no_browser)
-    except db.MasaHatasi as e:
+    except (db.MasaHatasi, OSError) as e:
         _yazdir({"error": str(e)})
         return 1
     return 0

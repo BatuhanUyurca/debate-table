@@ -29,6 +29,23 @@ On Windows, use `~/.local/bin/debate-mcp.exe`; on macOS/Linux, use `~/.local/bin
 
 In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`.
 
+### Claude Desktop panel (optional)
+
+The plugin above covers Claude Code only. To open the panel in a regular Claude Desktop chat, go to Settings → Developer → Edit Config and add the server, keeping any existing settings:
+
+```json
+{
+  "mcpServers": {
+    "debate-table": {
+      "command": "<absolute path to ~/.local/bin/debate-mcp>",
+      "env": { "DEBATE_IDENTITY": "claude" }
+    }
+  }
+}
+```
+
+On Windows, escape the backslashes: `C:\\Users\\<you>\\.local\\bin\\debate-mcp.exe`. Quit Claude Desktop completely, reopen it, and write `open debate table` in a new chat.
+
 ## Usage
 
 Easiest:

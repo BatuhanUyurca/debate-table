@@ -423,7 +423,7 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
     yaz(mcp_yolu, "{bozuk")
     assert "[WARN] Antigravity MCP: cannot read" in doktor()
 
-    # Antigravity CLI: geçerli izinler + sandbox (~ ve /** ile) + birleşik regex kuralı
+    # Antigravity CLI: geçerli izinler + sandbox (mutlak yol) + birleşik regex kuralı
     cli_yolu = gemini / "antigravity-cli" / "settings.json"
     yaz(
         cli_yolu,
@@ -432,7 +432,7 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
             "permissions": {
                 "allow": [
                     "command(regex:debate (wait|history)( .*)?)",
-                    "write_file(~/.tartisma-masasi/**)",
+                    f"write_file({veri_klasoru.resolve().as_posix()})",
                 ]
             },
         },
@@ -442,12 +442,13 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
     assert "Antigravity CLI sandbox" not in cikti
 
     # Yardımcı kural eşleştiricileri (wildcard, glob, kök dizin, non-Windows önek)
-    assert cli._yazma_izni_var(["write_file(*)"], veri_klasoru, ev)
-    assert cli._yazma_izni_var(["write_file(/)"], veri_klasoru, ev)
-    assert cli._yazma_izni_var(["write_file(C:/)"], veri_klasoru, ev)
-    assert cli._yazma_izni_var([f"write_file({ev.resolve().as_posix()}/*)"], veri_klasoru, ev)
-    assert cli._yazma_izni_var([f"write_file({veri_klasoru.resolve().as_posix()}/**)"], veri_klasoru, ev)
-    assert not cli._yazma_izni_var(["write_file()"], veri_klasoru, ev)
+    assert cli._yazma_izni_var(["write_file(*)"], veri_klasoru)
+    assert cli._yazma_izni_var(["write_file(/)"], veri_klasoru)
+    assert cli._yazma_izni_var(["write_file(C:/)"], veri_klasoru)
+    assert cli._yazma_izni_var([f"write_file({ev.as_posix()}/)"], veri_klasoru)
+    # Sandbox'ın tanımadığı biçimler OK sayılmaz
+    for yol in ("", "~", "~/.tartisma-masasi", f"{ev.as_posix()}/*", f"{veri_klasoru.as_posix()}/**"):
+        assert not cli._yazma_izni_var([f"write_file({yol})"], veri_klasoru), yol
 
     assert cli._komut_izni_var(["command(*)"], "debate wait")
     assert cli._komut_izni_var(["command(regex:debate wait.*)"], "debate wait")

@@ -34,6 +34,8 @@ const METIN = {
     saveDecision: "Kararı kaydet", decisionSaved: "Kaydedildi", decisionCleared: "Karar notu temizlendi",
     adrStatus: "Durum", adrDate: "Tarih", adrContext: "Bağlam", adrConstraints: "Kısıtlar",
     adrProposals: "Değerlendirilen Seçenekler (Kör Öneriler)",
+    adrRejected: "Final Önerisi (Reddedildi)", adrProposedBy: "Öneren", adrRejectedBy: "Reddeden", adrReason: "Gerekçe",
+    adrPropAgreed: "Önerilen uzlaşma maddeleri", adrPropDisagreements: "Önerilen ayrışma maddeleri",
     stanceStrip: "Tutum çizelgesi",
     filterSearchPlaceholder: "Mesajlarda ara...", filterAllAuthors: "Tüm yazarlar", filterAllKinds: "Tüm türler",
     filterAuthorLabel: "Yazara göre filtrele", filterKindLabel: "Türe göre filtrele",
@@ -75,6 +77,8 @@ const METIN = {
     saveDecision: "Save decision", decisionSaved: "Saved", decisionCleared: "Decision note cleared",
     adrStatus: "Status", adrDate: "Date", adrContext: "Context", adrConstraints: "Constraints",
     adrProposals: "Options Considered (Blind Proposals)",
+    adrRejected: "Final Proposal (Rejected)", adrProposedBy: "Proposed by", adrRejectedBy: "Rejected by", adrReason: "Reason",
+    adrPropAgreed: "Proposed Agreed", adrPropDisagreements: "Proposed Disagreements",
     stanceStrip: "Stance progression",
     filterSearchPlaceholder: "Search messages...", filterAllAuthors: "All authors", filterAllKinds: "All types",
     filterAuthorLabel: "Filter by author", filterKindLabel: "Filter by type",
@@ -115,7 +119,7 @@ let yenilemeHatasi = false;
 const etaglar = new Map();
 let yoklamaZamanlayici = null;
 let kararNotuKirli = false, kararNotuTartismaId = null, kararNotuTemizlendi = false;
-let katlamaAsamasi = "", zincirId = null;
+let katlamaAsamasi = "", zincirId = null, isaretliId = null;
 const filtre = { q: "", yazar: "", tur: "" };
 const $ = (id) => document.getElementById(id);
 const t = (k, dilKodu = dil) => (METIN[dilKodu] || METIN.en)[k] ?? k;
@@ -484,22 +488,34 @@ function adrMarkdown(d, dilKodu = dil) {
   const final = aktifFinal(d);
   if (final) {
     const g = final.body || {};
+    const yanit = finalYaniti(d.messages, final);
+    const red = yanit != null && !yanit.body?.approve;
+    const seviye = red ? "###" : "##";
+    if (red) {
+      const gerekce = String(yanit.body?.note ?? "").trim();
+      const satirlar = [
+        `- **${t("adrProposedBy", dilKodu)}:** ${final.from} (#${final.id})`,
+        `- **${t("adrRejectedBy", dilKodu)}:** ${yanit.from} (#${yanit.id})`,
+      ];
+      if (gerekce) satirlar.push(`- **${t("adrReason", dilKodu)}:** ${gerekce}`);
+      bolumler.push(`## ${t("adrRejected", dilKodu)}\n\n${satirlar.join("\n")}`);
+    }
     if (yapiliFinalVarMi(g)) {
       if (finalAnlatisiVarMi(g)) {
-        bolumler.push(`## ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
+        bolumler.push(`${seviye} ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
       }
       for (const [alan, etiket] of [
-        ["agreed", "finalAgreed"],
-        ["disagreements", "finalDisagreements"],
+        ["agreed", red ? "adrPropAgreed" : "finalAgreed"],
+        ["disagreements", red ? "adrPropDisagreements" : "finalDisagreements"],
         ["user_decisions", "finalUserDecisions"],
       ]) {
         const maddeler = Array.isArray(g[alan]) ? g[alan].filter(Boolean) : [];
         if (maddeler.length) {
-          bolumler.push(`## ${t(etiket, dilKodu)}\n\n${maddeler.map((x) => `- ${x}`).join("\n")}`);
+          bolumler.push(`${seviye} ${t(etiket, dilKodu)}\n\n${maddeler.map((x) => `- ${x}`).join("\n")}`);
         }
       }
     } else if (g.content) {
-      bolumler.push(`## ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
+      bolumler.push(`${seviye} ${t("result", dilKodu)}\n\n${String(g.content).trim()}`);
     }
   }
 
@@ -933,8 +949,15 @@ function akisCiz(d) {
   zincirCiz();
 }
 
+// Tek vurgu kaynağı: ya bir yanıt zinciri ya da bağlantıyla gidilen tek mesaj.
+function vurgula(zincir, isaretli) {
+  zincirId = zincir;
+  isaretliId = isaretli;
+  zincirCiz();
+}
+
 function zincirCiz() {
-  const idler = zincirId == null ? new Set() : yanitZinciri(son?.messages, zincirId);
+  const idler = zincirId == null ? new Set([isaretliId]) : yanitZinciri(son?.messages, zincirId);
   document.querySelectorAll(".mesaj, .hucre[id]").forEach((e) => {
     e.classList.toggle("zincir", idler.has(Number(e.id.slice(1))));
   });
@@ -1224,7 +1247,7 @@ function onaylariSifirla() {
 }
 
 function geciciDurumuSifirla() {
-  zincirId = null;
+  zincirId = isaretliId = null;
   onaylariSifirla();
   if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") zincirCiz();
 }
@@ -1404,10 +1427,7 @@ function baslat() {
       hedef = null;
       hedefCiz();
     }
-    if (zincirId != null) {
-      zincirId = null;
-      zincirCiz();
-    }
+    vurgula(null, null);
   });
   document.addEventListener("click", (e) => {
     if (!$("menu").contains(e.target)) $("menu").open = false;
@@ -1415,18 +1435,9 @@ function baslat() {
     if (!a) return;
     e.preventDefault();
     const hedefId = Number(a.getAttribute("href").slice(2));
-    if (a.dataset.zincir) {
-      zincirId = Number(a.dataset.zincir);
-      mesajaGit(hedefId);
-      zincirCiz();
-    } else {
-      if (zincirId != null) {
-        zincirId = null;
-        zincirCiz();
-      }
-      mesajaGit(hedefId);
-      if (typeof location !== "undefined") location.hash = "m" + hedefId;
-    }
+    mesajaGit(hedefId);
+    if (a.dataset.zincir) vurgula(Number(a.dataset.zincir), null);
+    else vurgula(null, hedefId);
   });
   for (const [id, eylem] of [["duraklat", "pause"], ["devam", "resume"], ["kapat", "close"]]) {
     $(id).addEventListener("click", async () => {
@@ -1549,7 +1560,7 @@ if (typeof module !== "undefined" && module.exports) {
     sablonEtiketi, satirlariAyir, yeniTartismaYuk,
     seciciEtiketi, sayfaBasligi, katilKomutu,
     yapiliFinalVarMi, sentezFinalMetni, finalAnlatisiVarMi, finalMetniBicimle, finalKopyaMetni,
-    zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi, onaylariSifirla, geciciDurumuSifirla, disaAktar,
+    zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi, onaylariSifirla, geciciDurumuSifirla, vurgula, disaAktar,
     aktifFinal, finalYaniti, kararDosyaAdi, kararMarkdown,
     adrDosyaAdi, adrMarkdown,
     tutumGecmisi, tutumDegisimleri, panoMaddeleri, yanitZinciri, tutumSeritCiz, ajanlariCiz, panoCiz, karsilastirmaCiz, filtreYazarGuncelle,

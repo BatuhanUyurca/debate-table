@@ -123,29 +123,21 @@ def _alt_nesne(veri: Any, *anahtarlar: str) -> dict[str, Any]:
     return veri if isinstance(veri, dict) else {}
 
 
-def _yol_sade(yol: str, ev: Path | None = None) -> str:
-    """Yol kuralını karşılaştırma için sadeleştirir (sürücü harfi yok, `~` açılır, `/*`/`/**` temizlenir)."""
-    temiz = yol.strip()
-    if temiz == "~" or temiz.startswith("~/") or temiz.startswith("~\\"):
-        temiz = str(ev if ev is not None else Path.home()) + temiz[1:]
-    temiz = temiz.replace("\\", "/")
-    while temiz.endswith("/**") or temiz.endswith("/*"):
-        temiz = temiz.rsplit("/", 1)[0] or "/"
-    if temiz[1:2] == ":":
-        temiz = temiz[2:]
-    temiz = temiz.lower()
-    if temiz and all(ch == "/" for ch in temiz):
-        return "/"
-    return temiz.rstrip("/")
+def _yol_sade(yol: str) -> str:
+    """Mutlak yolu karşılaştırma için sadeleştirir. `~` ve `/**` açılmaz: sandbox mutlak yol ya da `*` ister."""
+    yol = yol.strip().replace("\\", "/").lower()
+    if yol[1:2] == ":":
+        yol = yol[2:]
+    return yol.rstrip("/") or yol[:1]
 
 
-def _yazma_izni_var(izinler: list[str], klasor: Path, ev: Path | None = None) -> bool:
-    hedef = _yol_sade(str(klasor), ev)
+def _yazma_izni_var(izinler: list[str], klasor: Path) -> bool:
+    hedef = _yol_sade(str(klasor))
     for kural in izinler:
         if kural == "write_file(*)":
             return True
         if kural.startswith("write_file(") and kural.endswith(")"):
-            izinli = _yol_sade(kural[len("write_file("):-1], ev)
+            izinli = _yol_sade(kural[len("write_file("):-1])
             if izinli == "/":
                 return True
             if izinli and (hedef == izinli or hedef.startswith(izinli + "/")):
@@ -233,7 +225,7 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         ham = _alt_nesne(veri, *izin_yolu).get("allow")
         izinler = [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
         eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
-        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor, ev):
+        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
             eksik.append(f"write_file({klasor.as_posix()})")
             ekle("WARN", f"{ad} sandbox", f"terminal sandbox is on and may block {klasor} (\"unable to open database file\")")
         if eksik:

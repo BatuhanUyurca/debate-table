@@ -141,7 +141,6 @@ details.final-bolum[open] > summary { margin-bottom: .35rem; }
 .kisitlar { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
 .tablo { display: grid; grid-template-columns: 10rem 1fr 1fr; border: 1px solid var(--cizgi); border-radius: 10px; overflow: hidden; background: var(--kart); }
 .hucre { padding: .6rem .8rem; border-top: 1px solid var(--cizgi); display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; scroll-margin-top: 4.5rem; }
-.hucre:target { outline: 2px solid var(--gemini); outline-offset: -2px; }
 .hucre.bas { border-top: 0; font-weight: 600; }
 .hucre.alan { color: var(--soluk); font-size: .85rem; }
 .akis { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .75rem; }
@@ -156,7 +155,6 @@ details.final-bolum[open] > summary { margin-bottom: .35rem; }
 .degisim { color: var(--kullanici); font-size: .8rem; font-weight: 600; }
 .mesaj.zincir, .hucre.zincir { outline: 2px solid var(--gemini); }
 .hucre.zincir { outline-offset: -2px; }
-.mesaj:target { outline: 2px solid var(--gemini); }
 .govde { margin-top: .4rem; overflow-wrap: anywhere; min-width: 0; }
 .govde p { white-space: pre-wrap; margin: 0 0 .6rem; }
 .govde ul, .govde ol { margin: .25rem 0 .6rem; padding-left: 1.4rem; }

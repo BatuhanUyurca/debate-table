@@ -1448,3 +1448,53 @@ test("mesajCiz tutum degisimi rozeti, data-zincir, satirIci guvenli donusum ve g
   assert.equal(silBtn.onay, null);
   assert.equal(siniflar.has("zincir"), false);
 });
+
+test("adrMarkdown reddedilen finali uzlasilmis gibi gostermez", () => {
+  const d = ornekTartisma({
+    status: "unresolved",
+    max_rounds: 2,
+    messages: [
+      { id: 1, from: "claude", kind: "proposal", body: { proposal: "A" } },
+      { id: 2, from: "gemini", kind: "proposal", body: { proposal: "B" } },
+      { id: 3, from: "claude", kind: "argument", body: { content: "a", stance: "karsiyim" } },
+      { id: 4, from: "gemini", kind: "argument", body: { content: "b", stance: "karsiyim" } },
+      { id: 5, from: "claude", kind: "final", body: { agreed: ["One-sided claim"], disagreements: ["D"], user_decisions: ["U"] } },
+      { id: 6, from: "gemini", kind: "final_response", body: { approve: false, note: "Risks missing" } },
+    ],
+  });
+  const en = app.adrMarkdown(d, "en");
+  assert.match(en, /## Final Proposal \(Rejected\)\n\n- \*\*Proposed by:\*\* claude \(#5\)\n- \*\*Rejected by:\*\* gemini \(#6\)\n- \*\*Reason:\*\* Risks missing/);
+  assert.match(en, /\n### Proposed Agreed\n\n- One-sided claim/);
+  assert.match(en, /\n### Decisions left to you\n\n- U/);
+  assert.doesNotMatch(en, /\n## (Agreed|Disagreements)\n/);
+
+  const tr = app.adrMarkdown(d, "tr");
+  assert.match(tr, /## Final Önerisi \(Reddedildi\)/);
+  assert.match(tr, /\*\*Gerekçe:\*\* Risks missing/);
+
+  // Eski tek metinli final de reddedildi başlığının altında kalır
+  d.messages[4].body = { content: "Old text" };
+  assert.match(app.adrMarkdown(d, "en"), /\(Rejected\)[\s\S]*\n### Final summary\n\nOld text/);
+
+  // Onaylanan final değişmez
+  d.messages[5].body = { approve: true };
+  d.status = "closed";
+  assert.match(app.adrMarkdown(d, "en"), /\n## Final summary\n\nOld text/);
+});
+
+test("vurgula tek mesaj ve zincir vurgusunu birbirinin yerine koyar", () => {
+  const mod = { exports: {} };
+  const ctx = { module: mod, exports: mod.exports, setTimeout, clearTimeout };
+  vm.runInNewContext(APP_SRC, ctx, { filename: APP_PATH });
+  const vurgulu = new Set();
+  const mesajlar = ["m1", "m2"].map((id) => ({
+    id, classList: { toggle: (_, acik) => { if (acik) vurgulu.add(id); else vurgulu.delete(id); } },
+  }));
+  ctx.document = { querySelectorAll: () => mesajlar };
+  mod.exports.vurgula(null, 1);
+  assert.deepEqual([...vurgulu], ["m1"]);
+  mod.exports.vurgula(null, 2);
+  assert.deepEqual([...vurgulu], ["m2"]);
+  mod.exports.vurgula(null, null);
+  assert.equal(vurgulu.size, 0);
+});

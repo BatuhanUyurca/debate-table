@@ -817,8 +817,11 @@ test("ozel koltuklar (codex / deepseek): koltuklar, imzalar, tutum, markdown ve 
   assert.match(ajanlar[1].className, /\bajan-deepseek\b.*\bkoltuk-1\b/);
   assert.match(ajanlar[1].textContent, /deepseek.*turn/);
 
-  const durusKart = f.durusCiz(d.messages[4], "codex", d.seats);
-  assert.match(durusKart.children[0].children[0].className, /\bajan-codex\b.*\bkoltuk-0\b/);
+  const pano = f.panoCiz([{ id: 5, from: "codex", kind: "argument", body: { disagrees: ["<b>x</b>"] } }], "en", d.seats);
+  assert.equal(pano.length, 1);
+  const panoLi = pano[0].children[1].children[0];
+  assert.match(panoLi.textContent, /^<b>x<\/b> — codex #5$/);
+  assert.match(panoLi.children.find((c) => c.tagName === "STRONG").className, /\bajan-codex\b.*\bkoltuk-0\b/);
 
   const tablo = f.karsilastirmaCiz(d, false, "en");
   assert.equal(tablo.className, "tablo");
@@ -1167,4 +1170,55 @@ test("panelOnayi ikinci tiklamada onaylar; cift tiklama ve baska tartisma onay s
   assert.equal(dugme.dataset.t, "delete");
   simdi += 1000;
   assert.equal(uyg.panelOnayi(dugme, 8, "deleteSure"), false);
+});
+
+test("panoMaddeleri son argumandaki itirazlari acik sayar, katilimlari tekillestirir", () => {
+  const arg = (id, from, agrees, disagrees) => ({ id, from, kind: "argument", body: { stance: "kismen", agrees, disagrees } });
+  const pano = app.panoMaddeleri([
+    arg(3, "claude", ["WAL", "Tests"], ["Old objection"]),
+    arg(4, "gemini", ["WAL"], ["Cache"]),
+    arg(5, "claude", [" wal ", "New"], []),
+    arg(6, "gemini", [], ["Cache", "WAL"]),
+  ]);
+  const duz = (liste) => Array.from(liste, (x) => `${x.ajan}#${x.id}:${x.metin}`);
+  assert.deepEqual(duz(pano.acik), ["gemini#6:Cache", "gemini#6:WAL"]);
+  // gemini artik WAL'a itiraz ediyor: eski katilimi sayilmaz
+  assert.deepEqual(duz(pano.uzlasilan), ["claude#5: wal ", "claude#5:New", "claude#3:Tests"]);
+  assert.equal(app.panoMaddeleri([]).acik.length, 0);
+  // Karsi taraf sonradan "katiliyorum" derse itiraz kapanir; onceki katilim kapatmaz
+  const itiraz = arg(8, "gemini", [], ["Cache"]);
+  const kabul = (id) => ({ id, from: "claude", kind: "argument", body: { stance: "katiliyorum", agrees: [], disagrees: [] } });
+  assert.equal(app.panoMaddeleri([itiraz, kabul(9)]).acik.length, 0);
+  assert.equal(app.panoMaddeleri([kabul(7), itiraz]).acik.length, 1);
+});
+
+test("tutumDegisimleri yalnizca degisen argumanlari, yanitZinciri yalnizca oncekileri verir", () => {
+  const m = [
+    { id: 1, from: "claude", kind: "proposal", body: {} },
+    { id: 3, from: "claude", kind: "argument", reply_to: 2, body: { stance: "karsiyim" } },
+    { id: 4, from: "gemini", kind: "argument", reply_to: 1, body: { stance: "kismen" } },
+    { id: 5, from: "claude", kind: "argument", reply_to: 4, body: { stance: "kismen" } },
+    { id: 6, from: "gemini", kind: "argument", reply_to: 5, body: { stance: "kismen" } },
+  ];
+  assert.deepEqual({ ...app.tutumDegisimleri(m) }, { 5: "karsiyim" });
+  assert.deepEqual([...app.yanitZinciri(m, 5)], [5, 4, 1]);
+  assert.deepEqual([...app.yanitZinciri(m, 3)], [3]); // silinmis/gizli hedef
+  assert.deepEqual([...app.yanitZinciri([{ id: 1, reply_to: 2 }, { id: 2, reply_to: 1 }], 1)], [1, 2]);
+});
+
+test("yapiliFinalCiz biten tartismada kararlari one alir, uzlasilanlari katlar", () => {
+  const mod = { exports: {} };
+  const ctx = { module: mod, exports: mod.exports, setTimeout, clearTimeout };
+  vm.runInNewContext(APP_SRC, ctx, { filename: APP_PATH });
+  ctx.document = { createElement: (tag) => new SahteEleman(tag) };
+  const g = { content: "Overview", agreed: ["A", "B"], disagreements: ["C"], user_decisions: ["D"] };
+  const bitmis = mod.exports.yapiliFinalCiz(g, "en", true);
+  assert.deepEqual(bitmis.children.map((c) => c.className), [
+    "final-bolum final-user-decisions", "final-bolum final-disagreements", "govde", "final-bolum final-agreed",
+  ]);
+  assert.equal(bitmis.children[3].tagName, "DETAILS");
+  assert.equal(bitmis.children[3].children[0].textContent, "Agreed (2)");
+  const suren = mod.exports.yapiliFinalCiz(g, "en");
+  assert.equal(suren.children[0].className, "govde");
+  assert.equal(suren.children[1].tagName, "DIV");
 });

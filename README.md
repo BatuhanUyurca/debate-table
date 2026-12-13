@@ -27,7 +27,7 @@ agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to ~/.local/bin/deba
 
 On Windows, use `~/.local/bin/debate-mcp.exe`; on macOS/Linux, use `~/.local/bin/debate-mcp`.
 
-In Antigravity, allow the commands `command(debate wait*)` and `command(debate history*)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`.
+In Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<absolute path to ~/.tartisma-masasi>)`, otherwise `debate wait` can fail with `unable to open database file`. Run `debate doctor` to see which rules are missing and where to add them.
 
 ### Claude Desktop panel (optional)
 
@@ -56,7 +56,7 @@ The same can be done from the terminal (omit `[id]` when only one debate is acti
 
 ```
 debate --version                                              # show version
-debate doctor                                                 # check Python, DB, schema, identity and mcp package
+debate doctor                                                 # check Python, DB, identity, and the Claude/Antigravity setup
 debate list [--json]                                          # list all debates (including finished ones)
 debate active                                                 # list active debates
 debate open "topic" [--rounds 2..10] [--step] \

@@ -13,10 +13,12 @@ sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from importlib import metadata, util as importlib_util
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import sys
 import time
@@ -106,6 +108,114 @@ def _en_yakin_dizin(yol: Path) -> Path | None:
         dizin = ust
 
 
+def _json_oku(yol: Path) -> dict[str, Any]:
+    """Nesne olmayan ya da okunamayan ayar dosyası ValueError/OSError verir."""
+    veri = json.loads(yol.read_text(encoding="utf-8-sig"))
+    if not isinstance(veri, dict):
+        raise ValueError("expected a JSON object")
+    return veri
+
+
+def _alt_nesne(veri: Any, *anahtarlar: str) -> dict[str, Any]:
+    for a in anahtarlar:
+        veri = veri.get(a) if isinstance(veri, dict) else None
+    return veri if isinstance(veri, dict) else {}
+
+
+def _yol_sade(yol: str) -> str:
+    """Antigravity kuralları gibi: sürücü harfi yok, ters bölü düz bölü."""
+    yol = yol.replace("\\", "/").rstrip("/").lower()
+    return yol[2:] if yol[1:2] == ":" else yol
+
+
+def _yazma_izni_var(izinler: list[str], klasor: Path) -> bool:
+    hedef = _yol_sade(str(klasor))
+    for kural in izinler:
+        if kural == "write_file(*)":
+            return True
+        if kural.startswith("write_file(") and kural.endswith(")"):
+            izinli = _yol_sade(kural[len("write_file("):-1])
+            if izinli and (hedef == izinli or hedef.startswith(izinli + "/")):
+                return True
+    return False
+
+
+def _komut_izni_var(izinler: list[str], komut: str) -> bool:
+    """Belgelere göre kural düz önektir (Windows'ta tam satır) ya da regex'tir; `debate wait*` eşleşmez."""
+    if "command(*)" in izinler or f"command(regex:{komut}( .*)?)" in izinler:
+        return True
+    return sys.platform != "win32" and f"command({komut})" in izinler
+
+
+def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+    """Ajanların kurulumunu denetler. Yalnızca okur, hiçbir ayarı değiştirmez."""
+    # Claude Code eklentisi
+    eklentiler = ev / ".claude" / "plugins" / "installed_plugins.json"
+    if not eklentiler.exists():
+        ekle("INFO", "Claude Code", "no plugins found (skipped)")
+    else:
+        try:
+            kurulu = _alt_nesne(_json_oku(eklentiler), "plugins")
+            if any(ad.startswith("debate-table@") for ad in kurulu):
+                ekle("OK", "Claude Code", "debate-table plugin installed")
+            else:
+                ekle("WARN", "Claude Code", "debate-table plugin not installed\n"
+                     "       Fix: claude plugin install debate-table@debate-table-local")
+        except (OSError, ValueError) as e:
+            ekle("WARN", "Claude Code", f"cannot read {eklentiler}: {e}")
+
+    # Antigravity: MCP kaydı
+    gemini = ev / ".gemini"
+    mcp_yolu = gemini / "config" / "mcp_config.json"
+    ayarlar = [
+        (gemini / "config" / "config.json", ("userSettings",), ("userSettings", "globalPermissionGrants")),
+        (gemini / "antigravity-cli" / "settings.json", (), ("permissions",)),
+    ]
+    if not mcp_yolu.exists() and not any(yol.exists() for yol, _, _ in ayarlar):
+        ekle("INFO", "Antigravity", "not found (skipped)")
+        return
+    ekle_komutu = "agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>"
+    try:
+        kayit = _alt_nesne(_json_oku(mcp_yolu), "mcpServers", "debate-table") if mcp_yolu.exists() else {}
+        if not kayit:
+            ekle("WARN", "Antigravity MCP", f"debate-table is not configured\n       Fix: {ekle_komutu}")
+        elif kayit.get("disabled"):
+            ekle("WARN", "Antigravity MCP", f"debate-table is disabled\n       Fix: enable it in {mcp_yolu}")
+        elif not shutil.which(str(kayit.get("command") or "")):
+            ekle("WARN", "Antigravity MCP", f"command not found: {kayit.get('command')}\n       Fix: {ekle_komutu}")
+        else:
+            kimlik = db.kimlik_dogrula(str(_alt_nesne(kayit, "env").get("DEBATE_IDENTITY") or ""))
+            ekle("OK", "Antigravity MCP", f"debate-table configured as {kimlik}")
+    except db.MasaHatasi as e:
+        ekle("WARN", "Antigravity MCP", f"DEBATE_IDENTITY: {e}\n       Fix: set it in {mcp_yolu}")
+    except (OSError, ValueError) as e:
+        ekle("WARN", "Antigravity MCP", f"cannot read {mcp_yolu}: {e}")
+
+    # Antigravity: komut izinleri ve terminal sandbox'ı (uygulama ve CLI ayrı dosya kullanır)
+    klasor = db.db_yolu().resolve().parent
+    for yol, kok, izin_yolu in ayarlar:
+        if not yol.exists():
+            continue
+        ad = "Antigravity app" if yol.name == "config.json" else "Antigravity CLI"
+        try:
+            veri = _json_oku(yol)
+        except (OSError, ValueError) as e:
+            ekle("WARN", ad, f"cannot read {yol}: {e}")
+            continue
+        ham = _alt_nesne(veri, *izin_yolu).get("allow")
+        izinler = [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
+        eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
+        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
+            eksik.append(f"write_file({klasor.as_posix()})")
+            ekle("WARN", f"{ad} sandbox", f"terminal sandbox is on and may block {klasor} (\"unable to open database file\")")
+        if eksik:
+            anahtar = ".".join((*izin_yolu, "allow"))
+            ekle("WARN", f"{ad} permissions", f"missing allow rules; `debate wait` may ask for approval or fail\n"
+                 f"       Fix: add to {anahtar} in {yol}:" + "".join(f"\n         {x}" for x in eksik))
+        else:
+            ekle("OK", f"{ad} permissions", "debate commands allowed")
+
+
 def doktor() -> tuple[bool, str]:
     """Çalışma ortamını, veritabanını ve bağımlılıkları denetler."""
     satirlar: list[str] = ["Debate Table Doctor", ""]
@@ -190,6 +300,9 @@ def doktor() -> tuple[bool, str]:
         ekle("OK", "MCP package", f"mcp {mcp_surum}")
     else:
         ekle("FAIL", "MCP package", "mcp is not installed")
+
+    # 7. Ajan kurulumu
+    _ajan_denetle(ekle, Path.home())
 
     satirlar.append("")
     satirlar.append("Status: healthy" if saglikli else "Status: unhealthy (critical check failed)")

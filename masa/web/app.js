@@ -4,7 +4,7 @@
 const METIN = {
   tr: {
     title: "Tartışma Masası", debateSelect: "Tartışma", new: "Yeni tartışma", topic: "Konu", rounds: "Tur sayısı",
-    step: "Her turdan sonra beni bekle", start: "Başlat", empty: 'Henüz tartışma yok. "Yeni tartışma" ile başlayın.',
+    step: "Her turdan sonra beni bekle", stepHint: "İlk tartışman mı? Ajanlar birkaç dakikada bitirir. Araya girmek istersen \"Her turdan sonra beni bekle\" seçeneğini işaretle.", start: "Başlat", empty: 'Henüz tartışma yok. "Yeni tartışma" ile başlayın.',
     pause: "Duraklat", resume: "Devam et", close: "Kapat", proposals: "Kör öneriler", timeline: "Tartışma",
     question: "Soru", objection: "İtiraz", constraint: "Kısıt", send: "Gönder",
     proposal: "Öneri", assumptions: "Varsayımlar", risks: "Riskler", falsification: "Şu olursa yanılırım",
@@ -17,7 +17,8 @@ const METIN = {
     st_closed: "uzlaşıldı", st_unresolved: "uzlaşılamadı",
     k_argument: "argüman", k_final: "final özeti", k_final_response: "final yanıtı",
     k_moderator_reply: "moderatöre yanıt", k_question: "soru", k_objection: "itiraz", k_constraint: "kısıt",
-    approve: "onayladı", reject: "reddetti", user: "Sen", result: "Final özeti", standing: "Son duruş",
+    approve: "onayladı", reject: "reddetti", user: "Sen", result: "Final özeti", standing: "Nerede duruyorlar",
+    boardOpen: "Açık anlaşmazlıklar", boardLast: "Final öncesi son itirazlar", boardAgreed: "Uzlaşılanlar", boardNone: "Açık anlaşmazlık yok.", stanceChanged: "fikir değiştirdi", more: "Diğer",
     s_katiliyorum: "katılıyor", s_kismen: "kısmen", s_karsiyim: "karşı",
     h_question: "İki ajan da yanıtlar", h_objection: "İtirazının gerekçesi",
     dlFinal: "Kararı indir", dlAdr: "ADR indir", dlAll: "Tümünü indir", cpFinal: "Kararı kopyala", cpAdr: "ADR kopyala", cpAll: "Tümünü kopyala", copyFailed: "Panoya kopyalanamadı.", closeSure: "Emin misin?", deleteSure: "Kalıcı silinsin mi?", delete: "Sil", deleteAsk: "Bu tartışma kalıcı olarak silinsin mi? Geri alınamaz.", h_constraint: "Her turda iki ajana da gösterilir",
@@ -29,6 +30,7 @@ const METIN = {
     contextFiles: "Referans dosyalar",
     finalAgreed: "Uzlaşılanlar", finalDisagreements: "Ayrışmalar", finalUserDecisions: "Sana bırakılan kararlar",
     finalDecision: "Nihai Karar", finalDecisionPlaceholder: "Bu tartışma sonucunda aldığın nihai kararı not et...",
+    decisionHint: "Karar sonradan doğru ya da yanlış çıktıysa buraya not düşebilirsin.",
     saveDecision: "Kararı kaydet", decisionSaved: "Kaydedildi", decisionCleared: "Karar notu temizlendi",
     adrStatus: "Durum", adrDate: "Tarih", adrContext: "Bağlam", adrConstraints: "Kısıtlar",
     adrProposals: "Değerlendirilen Seçenekler (Kör Öneriler)",
@@ -41,7 +43,7 @@ const METIN = {
   },
   en: {
     title: "Debate Table", debateSelect: "Debate", new: "New debate", topic: "Topic", rounds: "Rounds",
-    step: "Wait for me after each round", start: "Start", empty: 'No debates yet. Start one with "New debate".',
+    step: "Wait for me after each round", stepHint: "First debate? The agents finish in a few minutes. Tick \"Wait for me after each round\" if you want time to step in.", start: "Start", empty: 'No debates yet. Start one with "New debate".',
     pause: "Pause", resume: "Resume", close: "Close", proposals: "Blind proposals", timeline: "Debate",
     question: "Question", objection: "Objection", constraint: "Constraint", send: "Send",
     proposal: "Proposal", assumptions: "Assumptions", risks: "Risks", falsification: "I'd be wrong if",
@@ -54,7 +56,8 @@ const METIN = {
     st_closed: "agreed", st_unresolved: "no agreement",
     k_argument: "argument", k_final: "final summary", k_final_response: "final response",
     k_moderator_reply: "reply to moderator", k_question: "question", k_objection: "objection", k_constraint: "constraint",
-    approve: "approved", reject: "rejected", user: "You", result: "Final summary", standing: "Latest positions",
+    approve: "approved", reject: "rejected", user: "You", result: "Final summary", standing: "Where they stand",
+    boardOpen: "Open disagreements", boardLast: "Last objections before the final", boardAgreed: "Agreed points", boardNone: "No open disagreements.", stanceChanged: "changed position", more: "More",
     s_katiliyorum: "agrees", s_kismen: "partly", s_karsiyim: "disagrees",
     h_question: "Both agents reply", h_objection: "Why you object",
     dlFinal: "Download decision", dlAdr: "Download ADR", dlAll: "Download all", cpFinal: "Copy decision", cpAdr: "Copy ADR", cpAll: "Copy all", copyFailed: "Could not copy to the clipboard.", closeSure: "Are you sure?", deleteSure: "Delete permanently?", delete: "Delete", deleteAsk: "Delete this debate permanently? This cannot be undone.", h_constraint: "Shown to both agents every round",
@@ -66,6 +69,7 @@ const METIN = {
     contextFiles: "Referenced files",
     finalAgreed: "Agreed", finalDisagreements: "Disagreements", finalUserDecisions: "Decisions left to you",
     finalDecision: "Final Decision", finalDecisionPlaceholder: "Record your final decision after this debate...",
+    decisionHint: "Come back later and note here whether it turned out right or wrong.",
     saveDecision: "Save decision", decisionSaved: "Saved", decisionCleared: "Decision note cleared",
     adrStatus: "Status", adrDate: "Date", adrContext: "Context", adrConstraints: "Constraints",
     adrProposals: "Options Considered (Blind Proposals)",
@@ -107,6 +111,7 @@ let yenilemeHatasi = false;
 const etaglar = new Map();
 let yoklamaZamanlayici = null;
 let kararNotuKirli = false, kararNotuTartismaId = null;
+let katlamaAsamasi = "", zincirId = null;
 const filtre = { q: "", yazar: "", tur: "" };
 const $ = (id) => document.getElementById(id);
 const t = (k, dilKodu = dil) => (METIN[dilKodu] || METIN.en)[k] ?? k;
@@ -514,6 +519,51 @@ function tutumGecmisi(mesajlar, koltukListe = VARSAYILAN_KOLTUKLAR) {
   return sonuc;
 }
 
+// Aynı ajanın bir önceki argümanından farklı tutum: { mesajId: öncekiTutum }.
+function tutumDegisimleri(mesajlar, koltukListe = VARSAYILAN_KOLTUKLAR) {
+  const sonuc = {};
+  for (const adimlar of Object.values(tutumGecmisi(mesajlar, koltukListe))) {
+    adimlar.forEach((x, i) => {
+      if (i > 0 && adimlar[i - 1].stance !== x.stance) sonuc[x.id] = adimlar[i - 1].stance;
+    });
+  }
+  return sonuc;
+}
+
+// Açık: ajanın son argümanındaki itirazlar (eskileri geri çekilmiş olabilir);
+// karşı taraf sonradan "katılıyor" dediyse kabul edilmiş sayılır.
+// Uzlaşılan: tüm argümanlardaki katılımlar, yeniden eskiye; ajanın hâlâ itiraz ettiği madde sayılmaz.
+// shortcut: maddeler yalnızca birebir aynı metinse birleşir, yetersiz kalırsa şemaya claim_id eklenir.
+function panoMaddeleri(mesajlar, koltukListe = VARSAYILAN_KOLTUKLAR) {
+  const sade = (x) => String(x).trim().toLowerCase();
+  const argumanlar = (mesajlar || []).filter((m) => m.kind === "argument" && koltukListe.includes(m.from));
+  const sonlar = koltukListe.map((a) => argumanlar.findLast((x) => x.from === a));
+  const acik = koltukListe.flatMap((a, i) => {
+    const m = sonlar[i], karsi = sonlar[1 - i];
+    if (m && karsi?.id > m.id && karsi.body?.stance === "katiliyorum") return [];
+    return (m?.body?.disagrees || []).map((metin) => ({ ajan: a, id: m.id, metin }));
+  });
+  const gorulen = new Set(acik.map((x) => `${x.ajan}:${sade(x.metin)}`));
+  const uzlasilan = [];
+  for (const m of [...argumanlar].reverse()) {
+    for (const metin of m.body?.agrees || []) {
+      const anahtar = `${m.from}:${sade(metin)}`;
+      if (gorulen.has(anahtar)) continue;
+      gorulen.add(anahtar);
+      uzlasilan.push({ ajan: m.from, id: m.id, metin });
+    }
+  }
+  return { acik, uzlasilan };
+}
+
+// Yanıtlanan mesajdan geriye, zincirin başına kadar.
+function yanitZinciri(mesajlar, id) {
+  const harita = new Map((mesajlar || []).map((m) => [m.id, m]));
+  const zincir = new Set();
+  for (let m = harita.get(id); m && !zincir.has(m.id); m = harita.get(m.reply_to)) zincir.add(m.id);
+  return zincir;
+}
+
 function mesajAramaMetni(m) {
   const g = m?.body || {};
   const parcalar = [m?.from || "", `#${m?.id ?? ""}`, g.content || "", g.text || "", g.note || ""];
@@ -589,6 +639,7 @@ async function listeYenile(buSurum) {
   const hedefDeger = secili == null ? "" : String(secili);
   if (s.value !== hedefDeger) s.value = hedefDeger;
   $("bos").hidden = liste.length > 0;
+  $("adimIpucu").hidden = liste.length > 0;
   if (!liste.length) {
     $("tartisma").hidden = true;
     $("moderator").hidden = true;
@@ -666,24 +717,30 @@ function maddelerCiz(g) {
   });
 }
 
-// Ajanın karşı taraf hakkındaki son duruşu: son argümanı. Eski itirazlar geri çekilmiş olabilir.
-function sonDurus(mesajlar, ajan) {
-  return mesajlar.findLast((m) => m.kind === "argument" && m.from === ajan);
-}
-
 function tutumRozet(s) { return el("span", "rozet tutum-" + s, t("s_" + s)); }
 
-function durusCiz(m, ajan, koltukListe = VARSAYILAN_KOLTUKLAR) {
-  const kart = el("div", "kart");
-  const ust = el("div", "satir");
-  ust.append(el("strong", `ajan-${ajan} ${kimlikSinifi(ajan, koltukListe)}`, ajan));
-  if (m) {
-    const a = el("a", "soluk", `#${m.id}`);
-    a.href = "#m" + m.id;
-    ust.append(tutumRozet(m.body.stance), a);
-  }
-  kart.append(ust, ...(m ? maddelerCiz(m.body) : []));
-  return kart;
+function panoCiz(mesajlar, dilKodu = dil, koltukListe = VARSAYILAN_KOLTUKLAR, finalVar = false) {
+  const { acik, uzlasilan } = panoMaddeleri(mesajlar, koltukListe);
+  const liste = (maddeler) => {
+    const ul = el("ul");
+    for (const x of maddeler) {
+      const li = satirIci(el("li"), x.metin);
+      const a = el("a", "soluk", `#${x.id}`);
+      a.href = "#m" + x.id;
+      li.append(" — ", el("strong", `ajan-${x.ajan} ${kimlikSinifi(x.ajan, koltukListe)}`, x.ajan), " ", a);
+      ul.append(li);
+    }
+    return ul;
+  };
+  const acikKutu = el("div", "final-bolum final-disagreements");
+  acikKutu.append(
+    el("h4", null, `${t(finalVar ? "boardLast" : "boardOpen", dilKodu)} (${acik.length})`),
+    acik.length ? liste(acik) : el("p", "soluk", t("boardNone", dilKodu)),
+  );
+  if (!uzlasilan.length) return [acikKutu];
+  const uzlasilanKutu = el("details", "final-bolum final-agreed");
+  uzlasilanKutu.append(el("summary", null, `${t("boardAgreed", dilKodu)} (${uzlasilan.length})`), liste(uzlasilan));
+  return [acikKutu, uzlasilanKutu];
 }
 
 function kaynakBileseni(govde) {
@@ -710,21 +767,24 @@ function kaynakBileseni(govde) {
   return { rozet: b, liste: ul };
 }
 
-function yapiliFinalCiz(g, dilKodu = dil) {
+// kararOnce: biten tartışmada kullanıcının kararları en üstte, uzlaşılanlar katlı.
+function yapiliFinalCiz(g, dilKodu = dil, kararOnce = false) {
   const sarici = el("div", "yapili-final");
-  if (finalAnlatisiVarMi(g)) {
-    sarici.append(metinCiz(g.content));
-  }
+  const anlati = finalAnlatisiVarMi(g) ? metinCiz(g.content) : null;
+  if (anlati && !kararOnce) sarici.append(anlati);
   const bolumler = [
     ["agreed", "finalAgreed", "final-agreed"],
     ["disagreements", "finalDisagreements", "final-disagreements"],
     ["user_decisions", "finalUserDecisions", "final-user-decisions"],
   ];
+  if (kararOnce) bolumler.reverse();
   for (const [alan, etiket, sinif] of bolumler) {
+    if (anlati && kararOnce && alan === "agreed") sarici.append(anlati);
     const maddeler = Array.isArray(g[alan]) ? g[alan].filter(Boolean) : [];
     if (!maddeler.length) continue;
-    const kutu = el("div", "final-bolum " + sinif);
-    kutu.append(el("h4", null, t(etiket, dilKodu)));
+    const katli = kararOnce && alan === "agreed";
+    const kutu = el(katli ? "details" : "div", "final-bolum " + sinif);
+    kutu.append(katli ? el("summary", null, `${t(etiket, dilKodu)} (${maddeler.length})`) : el("h4", null, t(etiket, dilKodu)));
     const ul = el("ul");
     for (const madde of maddeler) ul.append(satirIci(el("li"), madde));
     kutu.append(ul);
@@ -853,7 +913,29 @@ function akisCiz(d) {
     return;
   }
   const koltuk = koltuklar(d);
-  $("akis").replaceChildren(...gosterilen.map((m) => mesajCiz(m, aktif, { koltuklar: koltuk })));
+  const degisim = tutumDegisimleri(d.messages, koltuk);
+  $("akis").replaceChildren(...gosterilen.map((m) => mesajCiz(m, aktif, { koltuklar: koltuk, oncekiTutum: degisim[m.id] })));
+  zincirCiz();
+}
+
+function zincirCiz() {
+  const idler = zincirId == null ? new Set() : yanitZinciri(son?.messages, zincirId);
+  document.querySelectorAll(".mesaj, .hucre[id]").forEach((e) => {
+    e.classList.toggle("zincir", idler.has(Number(e.id.slice(1))));
+  });
+}
+
+// Mesaj filtrede gizliyse filtreyi, katlı bölümdeyse bölümü açar.
+function mesajaGit(id) {
+  if (!document.getElementById("m" + id)) {
+    filtreSifirla();
+    akisCiz(son);
+  }
+  const hedefEl = document.getElementById("m" + id);
+  if (!hedefEl) return;
+  const katli = hedefEl.closest("details");
+  if (katli) katli.open = true;
+  hedefEl.scrollIntoView({ block: "start" });
 }
 
 function ciz(d) {
@@ -918,7 +1000,7 @@ function ciz(d) {
   $("kisitlar").replaceChildren(...kisitlar.map((m) => el("li", null, `${t("constraint")}: ${m.body.text}`)));
 
   $("sonucBolum").hidden = !final;
-  $("sonuc").replaceChildren(...(final ? [mesajCiz(final, aktif, { kopyalaMetni: finalKopyaMetni(d), koltuklar: koltuk })] : []));
+  $("sonuc").replaceChildren(...(final ? [mesajCiz(final, aktif, { kopyalaMetni: finalKopyaMetni(d), koltuklar: koltuk, kararOnce: bitti })] : []));
 
   // Moderatör "Nihai Karar" bölümü: yalnızca bitmiş tartışmalarda; yazarken kullanıcının girdisini ezme.
   $("kararNotuBolum").hidden = !bitti;
@@ -939,9 +1021,18 @@ function ciz(d) {
     }
   }
 
-  const duruslar = koltuk.map((a) => sonDurus(d.messages, a));
-  $("durusBolum").hidden = !duruslar.some(Boolean);
-  $("durus").replaceChildren(...koltuk.map((a, i) => durusCiz(duruslar[i], a, koltuk)));
+  const argumanVar = d.messages.some((m) => m.kind === "argument");
+  $("durusBolum").hidden = !argumanVar;
+  $("durus").replaceChildren(...panoCiz(d.messages, dil, koltuk, Boolean(final)));
+
+  // Yalnızca aşama değişince katla ya da aç: kullanıcının kendi tercihi yenilemede ezilmesin.
+  const finalOzeti = Boolean(final && yapiliFinalVarMi(final.body));
+  const asama = `${d.id}:${argumanVar}:${finalOzeti}`;
+  if (asama !== katlamaAsamasi) {
+    katlamaAsamasi = asama;
+    $("onerilerBolum").open = !argumanVar;
+    $("durusBolum").open = !finalOzeti;
+  }
 
   // Kör öneriler yan yana, alan alan.
   $("karsilastirma").replaceChildren(karsilastirmaCiz(d, aktif));
@@ -973,11 +1064,17 @@ function mesajCiz(m, aktif, secenek = {}) {
   const ust = el("div", "satir");
   ust.append(el("strong", null, m.from === "user" ? t("user") : m.from), el("span", "soluk", `#${m.id} · ${t("k_" + m.kind)}`));
   const g = m.body;
+  if (secenek.oncekiTutum) {
+    li.className += " tutum-degisti";
+    ust.append(tutumRozet(secenek.oncekiTutum), el("span", "soluk", "→"));
+  }
   if (g.stance) ust.append(tutumRozet(g.stance));
+  if (secenek.oncekiTutum) ust.append(el("span", "degisim", t("stanceChanged")));
   if (m.kind === "final_response") ust.append(el("span", "rozet", g.approve ? t("approve") : t("reject")));
   if (m.reply_to) {
     const a = el("a", "soluk", `↩ #${m.reply_to}`);
     a.href = "#m" + m.reply_to;
+    a.dataset.zincir = String(m.id);
     ust.append(a);
   }
   const kaynak = m.kind === "argument" ? kaynakBileseni(g) : null;
@@ -995,7 +1092,7 @@ function mesajCiz(m, aktif, secenek = {}) {
   li.append(ust);
   if (kaynak?.liste) li.append(kaynak.liste);
   if (m.kind === "final" && yapiliFinalVarMi(g)) {
-    li.append(yapiliFinalCiz(g));
+    li.append(yapiliFinalCiz(g, dil, secenek.kararOnce));
   } else {
     li.append(metinCiz(g.content ?? g.text ?? g.note ?? ""), ...maddelerCiz(g));
   }
@@ -1251,10 +1348,29 @@ function baslat() {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("moderator").requestSubmit();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && hedef) {
+    if (e.key !== "Escape") return;
+    if ($("menu").open) {
+      $("menu").open = false;
+      $("menu").querySelector("summary").focus();
+      return;
+    }
+    if (hedef) {
       hedef = null;
       hedefCiz();
     }
+    if (zincirId != null) {
+      zincirId = null;
+      zincirCiz();
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (!$("menu").contains(e.target)) $("menu").open = false;
+    const a = e.target.closest?.('a[href^="#m"]');
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.zincir) zincirId = Number(a.dataset.zincir);
+    mesajaGit(Number(a.getAttribute("href").slice(2)));
+    zincirCiz();
   });
   for (const [id, eylem] of [["duraklat", "pause"], ["devam", "resume"], ["kapat", "close"]]) {
     $(id).addEventListener("click", async () => {
@@ -1299,6 +1415,7 @@ function baslat() {
       $("hata").textContent = "";
       try {
         await api(`/api/debates/${id}/delete`, {});
+        $("menu").open = false;
         secili = null;
         son = null;
         sonVeri = "";
@@ -1369,7 +1486,7 @@ if (typeof module !== "undefined" && module.exports) {
     zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi,
     aktifFinal, finalYaniti, kararDosyaAdi, kararMarkdown,
     adrDosyaAdi, adrMarkdown,
-    tutumGecmisi, tutumSeritCiz, ajanlariCiz, durusCiz, karsilastirmaCiz, filtreYazarGuncelle,
+    tutumGecmisi, tutumDegisimleri, panoMaddeleri, yanitZinciri, tutumSeritCiz, ajanlariCiz, panoCiz, karsilastirmaCiz, filtreYazarGuncelle,
     mesajEslesir, akisFiltrele,
     satirIci, metinCiz, yapiliFinalCiz, kaynakBileseni, mesajCiz,
   };

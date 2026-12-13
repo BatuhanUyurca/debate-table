@@ -69,7 +69,6 @@ main, #yeniForm { max-width: 72rem; margin: 0 auto; padding: 0 1rem; }
 #yeniForm { margin-top: 1rem; display: flex; flex-direction: column; gap: .75rem; }
 .kart { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 10px; padding: 1rem; }
 .baslik { margin-top: 1rem; padding: 1.25rem; }
-.durus { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .satir { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .bosluk { flex: 1; }
 .soluk { color: var(--soluk); font-size: .85rem; }
@@ -107,6 +106,21 @@ button.rozet.kaynakli:hover { background: color-mix(in srgb, var(--arti) 12%, tr
 .final-disagreements h4 { color: var(--eksi); }
 .final-user-decisions { border-left: 3px solid var(--kullanici); }
 .final-user-decisions h4 { color: var(--kullanici); }
+summary { cursor: pointer; }
+summary:focus-visible { outline: 2px solid var(--gemini); outline-offset: 2px; }
+details.final-bolum > summary { font-weight: 600; font-size: .9rem; }
+details.final-agreed > summary { color: var(--arti); }
+details.final-bolum[open] > summary { margin-bottom: .35rem; }
+.final-bolum p { margin: 0; }
+.katlanir > summary { margin: 2rem 0 .6rem; }
+.katlanir > summary h3 { display: inline; margin: 0; }
+.ipucu { margin: 0; }
+.menu { position: relative; }
+.menu > summary { list-style: none; border: 1px solid var(--cizgi); border-radius: 6px; padding: .35rem .8rem; }
+.menu > summary::after { content: " ▾"; color: var(--soluk); }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-liste { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 1; display: flex; flex-direction: column; gap: .3rem; padding: .4rem; min-width: 12rem; background: var(--kart); border: 1px solid var(--cizgi); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+.menu-liste button { text-align: left; }
 .karar-notu { display: flex; flex-direction: column; gap: .6rem; }
 .tutum-serit { display: flex; flex-direction: column; gap: .45rem; margin-bottom: .75rem; padding: .7rem .95rem; }
 .tutum-satir { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
@@ -137,7 +151,11 @@ button.rozet.kaynakli:hover { background: color-mix(in srgb, var(--arti) 12%, tr
 #akis .mesaj-user { align-self: center; border-color: var(--kullanici); }
 #sonuc .mesaj { border: 2px solid var(--ana); padding: 1.25rem; }
 #sonuc .govde { max-width: 48rem; }
-.ajan strong, .mesaj > .satir strong, .durus strong[class], .hucre.bas { text-transform: capitalize; }
+.ajan strong, .mesaj > .satir strong, #durus strong[class], .hucre.bas { text-transform: capitalize; }
+.mesaj.tutum-degisti { background: color-mix(in srgb, var(--kullanici) 7%, var(--kart)); }
+.degisim { color: var(--kullanici); font-size: .8rem; font-weight: 600; }
+.mesaj.zincir, .hucre.zincir { outline: 2px solid var(--gemini); }
+.hucre.zincir { outline-offset: -2px; }
 .mesaj:target { outline: 2px solid var(--gemini); }
 .govde { margin-top: .4rem; overflow-wrap: anywhere; min-width: 0; }
 .govde p { white-space: pre-wrap; margin: 0 0 .6rem; }
@@ -161,7 +179,7 @@ button.rozet.kaynakli:hover { background: color-mix(in srgb, var(--arti) 12%, tr
 @media (max-width: 640px) {
   .ust { flex-wrap: wrap; }
   .ust select { order: 9; flex-basis: 100%; }
-  .tablo, .durus { grid-template-columns: 1fr; }
+  .tablo { grid-template-columns: 1fr; }
   #akis .mesaj { width: 100%; }
   .hucre.bas, .hucre.alan:empty { display: none; }
   .hucre[data-ajan]::before { content: attr(data-ajan); text-transform: capitalize; display: block; width: 100%; font-weight: 600; font-size: .8rem; }

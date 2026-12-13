@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import time
 
@@ -317,3 +318,57 @@ def test_cli_doctor_ozel_ve_gecersiz_kimlik(tmp_path, monkeypatch, capsys):
     out_warn = capsys.readouterr().out
     assert "[WARN] DEBATE_IDENTITY: 'user'" in out_warn
     assert "reserved" in out_warn
+
+
+def test_cli_doctor_ajan_kurulumu(tmp_path, monkeypatch, capsys):
+    veri_klasoru = tmp_path / "veri"
+    monkeypatch.setenv("DEBATE_DB", str(veri_klasoru / "m.db"))
+    gemini = tmp_path / "ev" / ".gemini"
+
+    def yaz(yol, veri):
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        yol.write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8")
+
+    def doktor():
+        assert cli.main(["doctor"]) == 0  # ajan kurulumu eksikliği kritik hata değildir
+        return capsys.readouterr().out
+
+    cikti = doktor()
+    assert "[INFO] Claude Code" in cikti
+    assert "[INFO] Antigravity: not found" in cikti
+
+    # Sandbox açık, yıldızlı kural geçersiz, MCP kaydı yok
+    app_yolu = gemini / "config" / "config.json"
+
+    def app_ayari(*izinler):
+        return {"userSettings": {"enableTerminalSandbox": True, "globalPermissionGrants": {"allow": list(izinler)}}}
+
+    yaz(app_yolu, app_ayari("command(debate wait*)"))
+    cikti = doktor()
+    assert "[WARN] Antigravity MCP: debate-table is not configured" in cikti
+    assert "[WARN] Antigravity app sandbox" in cikti
+    assert "command(regex:debate wait( .*)?)" in cikti
+    assert f"write_file({veri_klasoru.resolve().as_posix()})" in cikti
+
+    # Önerilen kurallar eklenince uyarı kalkar; ayarın kendisi değişmez
+    komutlar = ["command(regex:debate wait( .*)?)", "command(regex:debate history( .*)?)"]
+    yaz(app_yolu, app_ayari(*komutlar, f"write_file({veri_klasoru.resolve()})"))
+    yaz(gemini / "config" / "mcp_config.json", {"mcpServers": {"debate-table": {
+        "command": sys.executable, "env": {"DEBATE_IDENTITY": "gemini"}}}})
+    yaz(tmp_path / "ev" / ".claude" / "plugins" / "installed_plugins.json", {"plugins": {"debate-table@x": []}})
+    cikti = doktor()
+    assert "[OK] Claude Code" in cikti
+    assert "[OK] Antigravity MCP: debate-table configured as gemini" in cikti
+    assert "[OK] Antigravity app permissions" in cikti
+    assert "sandbox" not in cikti
+
+    # Adı benzeyen başka klasörün izni yetmez
+    yaz(app_yolu, app_ayari(*komutlar, f"write_file({veri_klasoru.resolve()}-yedek)"))
+    assert "[WARN] Antigravity app sandbox" in doktor()
+
+    # Bozuk ya da beklenmedik ayar dosyası doctor'ı düşürmez
+    yaz(app_yolu, "{bozuk")
+    yaz(gemini / "antigravity-cli" / "settings.json", {"permissions": []})
+    cikti = doktor()
+    assert "[WARN] Antigravity app: cannot read" in cikti
+    assert "[WARN] Antigravity CLI permissions" in cikti

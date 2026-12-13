@@ -38,6 +38,7 @@
       <label class="kutu"><input id="adim" type="checkbox"> <span data-t="step">Her turdan sonra beni bekle</span></label>
       <button type="submit" class="ana" data-t="start">Başlat</button>
     </div>
+    <p id="adimIpucu" class="soluk ipucu" data-t="stepHint" hidden></p>
     <details id="baglamDetay" class="baglam-detay">
       <summary data-t="initialContext">Başlangıç bağlamı (isteğe bağlı)</summary>
       <div class="baglam-alanlar">
@@ -64,10 +65,15 @@
           <button id="duraklat" type="button" data-t="pause">Duraklat</button>
           <button id="devam" type="button" class="ana" data-t="resume">Devam et</button>
           <button id="kapat" type="button" class="tehlike" data-t="close">Kapat</button>
-          <button id="indirKarar" type="button" data-t="dlFinal">Kararı indir</button>
-          <button id="indirAdr" type="button" data-t="dlAdr">ADR indir</button>
-          <button id="indirTum" type="button" data-t="dlAll">Tümünü indir</button>
-          <button id="sil" type="button" class="tehlike" data-t="delete">Sil</button>
+          <details id="menu" class="menu">
+            <summary data-t="more">Diğer</summary>
+            <div class="menu-liste">
+              <button id="indirKarar" type="button" data-t="dlFinal">Kararı indir</button>
+              <button id="indirAdr" type="button" data-t="dlAdr">ADR indir</button>
+              <button id="indirTum" type="button" data-t="dlAll">Tümünü indir</button>
+              <button id="sil" type="button" class="tehlike" data-t="delete">Sil</button>
+            </div>
+          </details>
         </div>
         <div id="ajanlar" class="ajanlar"></div>
         <div id="katil" class="satir katil soluk" hidden></div>
@@ -83,7 +89,8 @@
       <section id="kararNotuBolum" hidden>
         <h3 data-t="finalDecision">Nihai Karar</h3>
         <form id="kararNotuForm" class="kart karar-notu">
-          <textarea id="kararNotu" rows="3"></textarea>
+          <textarea id="kararNotu" rows="3" aria-describedby="kararIpucu"></textarea>
+          <p id="kararIpucu" class="soluk ipucu" data-t="decisionHint"></p>
           <div class="satir">
             <span id="kararNotuBilgi" class="soluk" role="status"></span>
             <span class="bosluk"></span>
@@ -92,16 +99,18 @@
         </form>
       </section>
 
-      <section id="durusBolum" hidden>
-        <h3 data-t="standing">Son duruş</h3>
-        <div id="durus" class="durus"></div>
-      </section>
+      <details id="durusBolum" class="katlanir" hidden>
+        <summary><h3 data-t="standing">Nerede duruyorlar</h3></summary>
+        <div id="tutumSerit" class="kart tutum-serit" hidden></div>
+        <div id="durus" class="yapili-final"></div>
+      </details>
 
-      <h3 data-t="proposals">Kör öneriler</h3>
-      <div id="karsilastirma" class="karsilastirma"></div>
+      <details id="onerilerBolum" class="katlanir" open>
+        <summary><h3 data-t="proposals">Kör öneriler</h3></summary>
+        <div id="karsilastirma" class="karsilastirma"></div>
+      </details>
 
       <h3 data-t="timeline">Tartışma</h3>
-      <div id="tutumSerit" class="kart tutum-serit" hidden></div>
       <div id="filtreCubuk" class="filtre-cubuk" role="search">
         <input id="filtreAra" type="search" autocomplete="off">
         <select id="filtreYazar">

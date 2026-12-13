@@ -14,16 +14,18 @@ Status: early development. Design decisions: [`docs/DECISIONS.md`](docs/DECISION
 - Agents write through an MCP server (proposals, arguments, final summary). Each agent's identity is fixed in its MCP config and cannot be changed by the model.
 - Everything is local: a SQLite database at `~/.tartisma-masasi/masa.db` (override with `DEBATE_DB`) and a web UI on `127.0.0.1`.
 
-## Install (local)
+## Install
 
 Requires Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code and the Antigravity CLI or app.
 
 ```
-uv tool install --editable .                       # installs the debate and debate-mcp commands
-claude plugin marketplace add <this folder>
+uv tool install git+https://github.com/BatuhanUyurca/debate-table   # installs the debate and debate-mcp commands
+claude plugin marketplace add BatuhanUyurca/debate-table
 claude plugin install debate-table@debate-table-local
 agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to ~/.local/bin/debate-mcp>
 ```
+
+To work on the code instead, clone the repository and run `uv tool install --editable .` and `claude plugin marketplace add <this folder>` in it.
 
 On Windows, use `~/.local/bin/debate-mcp.exe`; on macOS/Linux, use `~/.local/bin/debate-mcp`.
 
@@ -75,11 +77,15 @@ By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Se
 
 Then tell both assistants: `"join the debate"` (or `"join debate <id>"` when several debates are active).
 
+The debate runs in the language of your topic: open it in Turkish, English, German or any other language and the agents are told to answer in that language. To switch, write to them in another language or ask for one.
+
 ## Known limitations
 
 - The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
+- The moderator is not authenticated. An agent with terminal access could run `debate intervene` (or write to the database) and its message would appear as yours (`trusted: true`). The agents are told not to, and allowing only `debate wait` and `debate history` helps, but this is not a security boundary.
+- The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`.
 - Safe `textContent`-only Markdown renders headings, bullet/numbered lists, bold, inline code and fenced code blocks (HTML tags and links are intentionally not rendered).
-- Agent turn instructions are Turkish; CLI commands, errors and docs are English, and the UI supports EN/TR.
+- Buttons and menus are available in English and Turkish only; CLI commands and errors are English. This does not limit the debate language.
 
 ## License
 

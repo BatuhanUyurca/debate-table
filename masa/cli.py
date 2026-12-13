@@ -167,6 +167,10 @@ def _komut_izni_var(izinler: list[str], komut: str) -> bool:
     return False
 
 
+def _mcp_izni_var(izinler: list[str], arac: str) -> bool:
+    return any(k in izinler for k in ("mcp(*)", "mcp(debate-table/*)", f"mcp(debate-table/{arac})"))
+
+
 def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
     """Ajanların kurulumunu denetler. Yalnızca okur, hiçbir ayarı değiştirmez."""
     # Claude Code eklentisi
@@ -225,15 +229,17 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         ham = _alt_nesne(veri, *izin_yolu).get("allow")
         izinler = [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
         eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
+        # Ajanın yapabildiği her eylem aynı adlı bir MCP aracıdır.
+        eksik += [f"mcp(debate-table/{arac})" for arac in db.SABLONLAR if not _mcp_izni_var(izinler, arac)]
         if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
             eksik.append(f"write_file({klasor.as_posix()})")
             ekle("WARN", f"{ad} sandbox", f"terminal sandbox is on and may block {klasor} (\"unable to open database file\")")
         if eksik:
             anahtar = ".".join((*izin_yolu, "allow"))
-            ekle("WARN", f"{ad} permissions", f"missing allow rules; `debate wait` may ask for approval or fail\n"
+            ekle("WARN", f"{ad} permissions", f"missing allow rules; the agent may ask for approval or fail\n"
                  f"       Fix: add to {anahtar} in {yol}:" + "".join(f"\n         {x}" for x in eksik))
         else:
-            ekle("OK", f"{ad} permissions", "debate commands allowed")
+            ekle("OK", f"{ad} permissions", "debate commands and MCP tools allowed")
 
 
 def doktor() -> tuple[bool, str]:

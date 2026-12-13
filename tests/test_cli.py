@@ -352,6 +352,14 @@ def test_cli_doctor_ajan_kurulumu(tmp_path, monkeypatch, capsys):
 
     # Önerilen kurallar eklenince uyarı kalkar; ayarın kendisi değişmez
     komutlar = ["command(regex:debate wait( .*)?)", "command(regex:debate history( .*)?)"]
+    yaz(app_yolu, app_ayari(*komutlar, "mcp(debate-table/submit_proposal)", f"write_file({veri_klasoru.resolve()})"))
+    cikti = doktor()
+    assert "[WARN] Antigravity app permissions" in cikti
+    assert "mcp(debate-table/submit_proposal)" not in cikti
+    for arac in ("post_argument", "propose_final", "respond_final", "moderator_reply"):
+        assert f"mcp(debate-table/{arac})" in cikti
+
+    komutlar += [f"mcp(debate-table/{arac})" for arac in db.SABLONLAR]
     yaz(app_yolu, app_ayari(*komutlar, f"write_file({veri_klasoru.resolve()})"))
     yaz(gemini / "config" / "mcp_config.json", {"mcpServers": {"debate-table": {
         "command": sys.executable, "env": {"DEBATE_IDENTITY": "gemini"}}}})
@@ -432,13 +440,14 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
             "permissions": {
                 "allow": [
                     "command(regex:debate (wait|history)( .*)?)",
+                    "mcp(debate-table/*)",
                     f"write_file({veri_klasoru.resolve().as_posix()})",
                 ]
             },
         },
     )
     cikti = doktor()
-    assert "[OK] Antigravity CLI permissions: debate commands allowed" in cikti
+    assert "[OK] Antigravity CLI permissions: debate commands and MCP tools allowed" in cikti
     assert "Antigravity CLI sandbox" not in cikti
 
     # Yardımcı kural eşleştiricileri (wildcard, glob, kök dizin, non-Windows önek)

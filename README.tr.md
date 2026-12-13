@@ -14,16 +14,18 @@ Durum: erken geliştirme aşamasında. Tasarım kararları: [`docs/DECISIONS.md`
 - Ajanlar yazma işlemlerini bir MCP sunucusu üzerinden yapar (öneriler, argümanlar, final özeti). Her ajanın kimliği MCP ayarında sabitlenir ve model tarafından değiştirilemez.
 - Her şey yereldir: `~/.tartisma-masasi/masa.db` konumunda bir SQLite veritabanı (`DEBATE_DB` ile değiştirilebilir) ve `127.0.0.1` üzerinde bir web arayüzü.
 
-## Kurulum (yerel)
+## Kurulum
 
 Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code ve Antigravity CLI veya uygulaması gerekir.
 
 ```
-uv tool install --editable .                       # debate ve debate-mcp komutlarını kurar
-claude plugin marketplace add <bu klasör>
+uv tool install git+https://github.com/BatuhanUyurca/debate-table   # debate ve debate-mcp komutlarını kurar
+claude plugin marketplace add BatuhanUyurca/debate-table
 claude plugin install debate-table@debate-table-local
 agy mcp add --env DEBATE_IDENTITY=gemini debate-table <~/.local/bin/debate-mcp yolu>
 ```
+
+Kod üzerinde çalışmak için bunun yerine repoyu klonlayın ve içinde `uv tool install --editable .` ile `claude plugin marketplace add <bu klasör>` komutlarını çalıştırın.
 
 Windows'ta `~/.local/bin/debate-mcp.exe`, macOS/Linux'ta `~/.local/bin/debate-mcp` yolunu kullanın.
 
@@ -75,11 +77,15 @@ Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki 
 
 Sonra iki asistana da `"join the debate"` (ya da `"tartışmaya katıl"`; birden fazla aktif tartışma varsa `"join debate <id>"`) deyin.
 
+Tartışma, konunun dilinde yürür: konuyu Türkçe, İngilizce, Almanca ya da başka bir dilde açın, ajanlara o dilde yanıt vermeleri söylenir. Dili değiştirmek için onlara başka bir dilde yazın ya da istediğiniz dili belirtin.
+
 ## Bilinen sınırlar
 
 - Kör tur, ajanların kurala uymasına dayanır: araçlar karşı öneriyi gizler ama bir ajan veritabanı dosyasını doğrudan okuyabilir.
+- Moderatörün kimliği doğrulanmaz. Terminal erişimi olan bir ajan `debate intervene` çalıştırabilir (ya da veritabanına yazabilir) ve mesajı sizinmiş gibi (`trusted: true`) görünür. Ajanlara bunu yapmamaları söylenir; yalnızca `debate wait` ve `debate history` komutlarına izin vermek de yardımcı olur, ama bu bir güvenlik sınırı değildir.
+- Paneldeki `app_*` araçları (moderatör işlemleri ve kör öneriler dahil tam görünüm) modelden yalnızca uygulama `visibility: ["app"]` ayarına uyarsa gizlenir.
 - Güvenli `textContent` tabanlı Markdown yalnızca başlıklar, madde/numaralı listeler, kalın metin, satır içi kod ve kod bloklarını işler (HTML etiketleri ve bağlantılar bilerek işlenmez).
-- Ajan tur talimatları Türkçedir; CLI komutları ve hata mesajları İngilizce, arayüz ise EN/TR desteklidir.
+- Düğmeler ve menüler yalnızca Türkçe ve İngilizcedir; CLI komutları ve hata mesajları İngilizcedir. Bu, tartışmanın dilini kısıtlamaz.
 
 ## Lisans
 

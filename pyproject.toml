@@ -2,9 +2,13 @@
 name = "debate-table"
 version = "0.4.0"
 description = "Blind-proposal debate table for Claude and Gemini, moderated by the user"
+readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["mcp>=2.3,<3"]
+dependencies = ["mcp>=2.3,<3", "typing-extensions>=4.12"]
+
+[project.urls]
+Repository = "https://github.com/BatuhanUyurca/debate-table"
 
 [project.scripts]
 debate = "masa.cli:main"

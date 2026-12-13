@@ -289,6 +289,7 @@ def test_sunucu_olustur_dinamik_talimatlar(monkeypatch, kimlik):
     assert "`debate` komutları ve okuma serbesttir" not in talimat
     assert "`debate wait`" in talimat
     assert "`debate history`" in talimat
+    assert "in the language of the debate topic" in talimat
 
 
 def test_sunucu_olustur_import_aninda_donmaz(monkeypatch):
@@ -498,7 +499,7 @@ def test_ozel_koltuklar_mcp_tum_araclar_ve_katilimci_reddi(monkeypatch):
 
     s = server.sunucu_olustur("codex")
     assert "--identity codex" in (s.instructions or "")
-    assert "Claude ve Gemini" not in (s.instructions or "")
+    assert "Claude and Gemini" not in (s.instructions or "")
 
     # Katılımcı olmayan geçerli kimlik (claude) tüm araçlarda net hata alır
     monkeypatch.setenv("DEBATE_IDENTITY", "claude")
@@ -578,3 +579,21 @@ def test_ozel_koltuklar_mcp_tum_araclar_ve_katilimci_reddi(monkeypatch):
     gecmis = db.gecmis(did, "codex")
     assert gecmis["seats"] == ["codex", "deepseek"]
     assert gecmis["status"] == "closed"
+
+
+def test_doctor_izin_listesi_kayitli_ajan_araclariyla_ayni():
+    """`debate doctor` izinleri SABLONLAR'dan üretir; yeni bir ajan aracı eklenirse burada görünür."""
+    araclar = asyncio.run(server.sunucu_olustur("claude").list_tools())
+    ajan = {a.name for a in araclar if not a.name.startswith("app_")} - {"open_debate_table"}
+    assert ajan == set(db.SABLONLAR)
+
+
+def test_surum_her_yerde_ayni():
+    import tomllib
+    from pathlib import Path
+
+    kok = Path(__file__).parent.parent
+    surum = tomllib.loads((kok / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    eklenti = json.loads((kok / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert eklenti["version"] == surum
+    assert f'version: "{surum}"' in (kok / "masa" / "web" / "mcp_bridge.js").read_text(encoding="utf-8")

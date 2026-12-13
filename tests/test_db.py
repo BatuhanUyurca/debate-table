@@ -1016,3 +1016,19 @@ def test_koltuk_ve_kimlik_dogrulama_hatalari(yol):
             db.final_yanitla(did, yabanci, 0, True, yol=yol)
         with pytest.raises(db.MasaHatasi, match="codex.*deepseek"):
             db.moderatore_yanit(did, yabanci, 0, 1, "yanıt", yol=yol)
+
+
+def test_yeni_surumun_veritabani_degistirilmeden_reddedilir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    with sqlite3.connect(yol) as conn:
+        conn.execute(f"PRAGMA user_version = {db.SEMA_SURUMU + 1}")
+    for is_ in (lambda: db.tartismalar(yol=yol), lambda: db.duraklat(did, True, yol=yol)):
+        with pytest.raises(db.MasaHatasi, match="newer than this version supports"):
+            is_()
+    with sqlite3.connect(yol) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SEMA_SURUMU + 1
+        assert conn.execute("SELECT paused FROM debates").fetchone()[0] == 0
+
+
+def test_her_tur_kurali_dili_hatirlatir():
+    assert all("language of the debate topic" in metin for metin in db.SABLONLAR.values())

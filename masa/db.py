@@ -47,16 +47,19 @@ TARTISMA_SABLONLARI: dict[str, dict[str, str]] = {
 
 # Her `debate wait` çıktısında o turun kuralı tekrar verilir (context sıkışmasına karşı).
 SABLONLAR = {
-    "submit_proposal": "Kör 1. tur: karşı tarafı görmeden öner. Alanlar: proposal, assumptions, risks, "
-    "falsification (şu olursa yanılmış olurum).",
-    "post_argument": "Önce karşı tarafın en güçlü yanını tek cümleyle özetle, sonra en güçlü itirazını yaz. "
-    "Fikir değiştirirsen nedenini yaz. agrees/disagrees maddelerini doldur. Kaynağın yoksa sources boş kalsın.",
-    "propose_final": "Final özeti 3 bölüm: Ortak karar / Kalan anlaşmazlıklar / Kullanıcının karar vermesi "
-    "gerekenler. Zorla uzlaşma arama.",
-    "respond_final": "Karşı tarafın final özetini onayla ya da gerekçeyle reddet.",
-    "moderator_reply": "Kullanıcı sana soru sordu ya da argümanına itiraz etti: doğrudan yanıtla. "
-    "Bu yanıt tur sırasını değiştirmez.",
+    "submit_proposal": "Blind round 1: propose without seeing the other side. Fields: proposal, assumptions, risks, "
+    "falsification (I would be wrong if ...).",
+    "post_argument": "First sum up the other side's strongest point in one sentence, then write your strongest "
+    "objection. If you change your mind, say why. Fill in agrees/disagrees. stance: katiliyorum = agree, "
+    "kismen = partly, karsiyim = disagree. Leave sources empty if you have none.",
+    "propose_final": "Final summary in 3 parts: agreed / remaining disagreements / decisions left to the user. "
+    "Do not force agreement.",
+    "respond_final": "Approve the other side's final summary or reject it with a reason.",
+    "moderator_reply": "The user asked you a question or objected to your argument: answer directly. "
+    "This reply does not change the turn order.",
 }
+DIL_KURALI = " Write in the language of the debate topic, or the one the moderator uses or asks for."
+SABLONLAR = {eylem: metin + DIL_KURALI for eylem, metin in SABLONLAR.items()}
 
 
 class MasaHatasi(Exception):
@@ -179,7 +182,12 @@ def _baglan(yol: Path | None = None) -> sqlite3.Connection:
     try:
         conn.execute("PRAGMA busy_timeout=10000")
         conn.execute("PRAGMA foreign_keys=ON")
-        if conn.execute("PRAGMA user_version").fetchone()[0] < SEMA_SURUMU:
+        surum = conn.execute("PRAGMA user_version").fetchone()[0]
+        if surum > SEMA_SURUMU:
+            raise MasaHatasi(
+                f"Database schema v{surum} is newer than this version supports (v{SEMA_SURUMU}). Update debate-table."
+            )
+        if surum < SEMA_SURUMU:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=OFF")
             try:

@@ -36,6 +36,8 @@ const METIN = {
     adrProposals: "Değerlendirilen Seçenekler (Kör Öneriler)",
     stanceStrip: "Tutum çizelgesi",
     filterSearchPlaceholder: "Mesajlarda ara...", filterAllAuthors: "Tüm yazarlar", filterAllKinds: "Tüm türler",
+    filterAuthorLabel: "Yazara göre filtrele", filterKindLabel: "Türe göre filtrele",
+    moderatorKind: "Mesaj türü", moderatorMessage: "Moderatör mesajı",
     filterStanceAgree: "tutum: katılıyor", filterStancePartly: "tutum: kısmen", filterStanceDisagree: "tutum: karşı",
     filterClear: "Temizle", filterEmpty: "Filtreye uyan mesaj yok.",
     seats: "Koltuklar", seat1: "Koltuk 1", seat2: "Koltuk 2",
@@ -75,6 +77,8 @@ const METIN = {
     adrProposals: "Options Considered (Blind Proposals)",
     stanceStrip: "Stance progression",
     filterSearchPlaceholder: "Search messages...", filterAllAuthors: "All authors", filterAllKinds: "All types",
+    filterAuthorLabel: "Filter by author", filterKindLabel: "Filter by type",
+    moderatorKind: "Message type", moderatorMessage: "Moderator message",
     filterStanceAgree: "stance: agrees", filterStancePartly: "stance: partly", filterStanceDisagree: "stance: disagrees",
     filterClear: "Clear", filterEmpty: "No messages match the current filter.",
     seats: "Seats", seat1: "Seat 1", seat2: "Seat 2",
@@ -110,7 +114,7 @@ let surum = 0, aktifIstek = 0;
 let yenilemeHatasi = false;
 const etaglar = new Map();
 let yoklamaZamanlayici = null;
-let kararNotuKirli = false, kararNotuTartismaId = null;
+let kararNotuKirli = false, kararNotuTartismaId = null, kararNotuTemizlendi = false;
 let katlamaAsamasi = "", zincirId = null;
 const filtre = { q: "", yazar: "", tur: "" };
 const $ = (id) => document.getElementById(id);
@@ -601,10 +605,19 @@ function dilUygula() {
   $("secici").setAttribute("aria-label", t("debateSelect"));
   $("dil").textContent = dil === "tr" ? "EN" : "TR";
   if ($("kararNotu")) $("kararNotu").placeholder = t("finalDecisionPlaceholder");
-  if ($("filtreAra")) $("filtreAra").placeholder = t("filterSearchPlaceholder");
+  if ($("filtreAra")) {
+    $("filtreAra").placeholder = t("filterSearchPlaceholder");
+    $("filtreAra").setAttribute("aria-label", t("filterSearchPlaceholder"));
+  }
+  if ($("filtreYazar")) {
+    $("filtreYazar").setAttribute("aria-label", t("filterAuthorLabel"));
+    filtreYazarGuncelle($("filtreYazar"), koltuklar(son));
+  }
+  if ($("filtreTur")) $("filtreTur").setAttribute("aria-label", t("filterKindLabel"));
+  if ($("mesaj")) $("mesaj").setAttribute("aria-label", t("moderatorMessage"));
+  if ($("moderatorTur")) $("moderatorTur").setAttribute("aria-label", t("moderatorKind"));
   if ($("koltuk1")) $("koltuk1").title = t("seatHint");
   if ($("koltuk2")) $("koltuk2").title = t("seatHint");
-  if ($("filtreYazar")) filtreYazarGuncelle($("filtreYazar"), koltuklar(son));
   document.title = sayfaBasligi(son);
   sonVeri = "";
   sonListe = "";
@@ -634,6 +647,8 @@ async function listeYenile(buSurum) {
     hedef = null;
     kararNotuKirli = false;
     kararNotuTartismaId = null;
+    kararNotuTemizlendi = false;
+    geciciDurumuSifirla();
     hedefCiz();
   }
   const hedefDeger = secili == null ? "" : String(secili);
@@ -652,7 +667,7 @@ async function listeYenile(buSurum) {
 // DOM düğümü üretir, HTML yorumlamaz.
 // shortcut: iç içe liste, tablo ve bağlantı düz metin kalır; ajanlar bunları sık kullanırsa genişlet.
 function satirIci(e, metin) {
-  for (const p of metin.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+  for (const p of String(metin ?? "").split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
     if (/^\*\*[^*]+\*\*$/.test(p)) e.append(el("strong", null, p.slice(2, -2)));
     else if (/^`[^`]+`$/.test(p)) e.append(el("code", null, p.slice(1, -1)));
     else if (p) e.append(p);
@@ -1009,13 +1024,17 @@ function ciz(d) {
     if (kararNotuTartismaId !== d.id) {
       kararNotuTartismaId = d.id;
       kararNotuKirli = false;
+      kararNotuTemizlendi = false;
       alan.value = d.decision_note || "";
     } else if (!kararNotuKirli && document.activeElement !== alan) {
       alan.value = d.decision_note || "";
     }
     const bilgi = $("kararNotuBilgi");
     if (d.decision_at) {
+      kararNotuTemizlendi = false;
       bilgi.textContent = `${t("decisionSaved")}: ${zamanBicimle(d.decision_at)}`;
+    } else if (kararNotuTemizlendi) {
+      bilgi.textContent = t("decisionCleared");
     } else if (!kararNotuKirli) {
       bilgi.textContent = "";
     }
@@ -1199,6 +1218,17 @@ function panelOnayi(dugme, did, soru) {
   return false;
 }
 
+function onaylariSifirla() {
+  if (typeof document === "undefined") return;
+  for (const id of ["kapat", "sil"]) $(id)?.onay?.sifirla();
+}
+
+function geciciDurumuSifirla() {
+  zincirId = null;
+  onaylariSifirla();
+  if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") zincirCiz();
+}
+
 // Sandbox indirmeyi de engelleyebilir: panelde dosya yerine metin panoya gider.
 async function disaAktar(dugme, ad, metin, tur) {
   if (!panelMi()) return indir(ad, metin, tur);
@@ -1208,7 +1238,13 @@ async function disaAktar(dugme, ad, metin, tur) {
     return;
   }
   dugme.textContent = t("copied");
-  setTimeout(() => { dugme.textContent = t(dugme.dataset.t); }, 1500);
+  if (dugme._kopyaZamanlayici && typeof clearTimeout === "function") {
+    clearTimeout(dugme._kopyaZamanlayici);
+  }
+  dugme._kopyaZamanlayici = setTimeout(() => {
+    dugme._kopyaZamanlayici = null;
+    dugme.textContent = t(dugme.dataset.t);
+  }, 1500);
 }
 
 function indir(ad, metin, tur) {
@@ -1230,6 +1266,8 @@ function secDebate(id) {
   hedef = null;
   kararNotuKirli = false;
   kararNotuTartismaId = null;
+  kararNotuTemizlendi = false;
+  geciciDurumuSifirla();
   if (typeof document !== "undefined") {
     filtreSifirla();
     if ($("hedef")) hedefCiz();
@@ -1281,6 +1319,8 @@ function baslat() {
         hedef = null;
         kararNotuKirli = false;
         kararNotuTartismaId = null;
+        kararNotuTemizlendi = false;
+        geciciDurumuSifirla();
         filtreSifirla();
         hedefCiz();
         $("konu").value = "";
@@ -1296,7 +1336,7 @@ function baslat() {
       } catch (err) { $("hata").textContent = err.message; }
     });
   });
-  $("kararNotu").addEventListener("input", () => { kararNotuKirli = true; });
+  $("kararNotu").addEventListener("input", () => { kararNotuKirli = true; kararNotuTemizlendi = false; });
   $("kararNotu").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("kararNotuForm").requestSubmit();
   });
@@ -1312,6 +1352,7 @@ function baslat() {
         const r = await api(`/api/debates/${did}/decision`, { note: $("kararNotu").value });
         kararNotuKirli = false;
         kararNotuTartismaId = did;
+        kararNotuTemizlendi = !r.decision_at;
         $("kararNotu").value = r.decision_note || "";
         $("kararNotuBilgi").textContent = r.decision_at
           ? `${t("decisionSaved")}: ${zamanBicimle(r.decision_at)}`
@@ -1347,13 +1388,18 @@ function baslat() {
   $("mesaj").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("moderator").requestSubmit();
   });
+  $("menu").addEventListener("toggle", () => {
+    if (!$("menu").open) $("sil")?.onay?.sifirla();
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if ($("menu").open) {
       $("menu").open = false;
+      $("sil")?.onay?.sifirla();
       $("menu").querySelector("summary").focus();
       return;
     }
+    onaylariSifirla();
     if (hedef) {
       hedef = null;
       hedefCiz();
@@ -1368,9 +1414,19 @@ function baslat() {
     const a = e.target.closest?.('a[href^="#m"]');
     if (!a) return;
     e.preventDefault();
-    if (a.dataset.zincir) zincirId = Number(a.dataset.zincir);
-    mesajaGit(Number(a.getAttribute("href").slice(2)));
-    zincirCiz();
+    const hedefId = Number(a.getAttribute("href").slice(2));
+    if (a.dataset.zincir) {
+      zincirId = Number(a.dataset.zincir);
+      mesajaGit(hedefId);
+      zincirCiz();
+    } else {
+      if (zincirId != null) {
+        zincirId = null;
+        zincirCiz();
+      }
+      mesajaGit(hedefId);
+      if (typeof location !== "undefined") location.hash = "m" + hedefId;
+    }
   });
   for (const [id, eylem] of [["duraklat", "pause"], ["devam", "resume"], ["kapat", "close"]]) {
     $(id).addEventListener("click", async () => {
@@ -1424,6 +1480,8 @@ function baslat() {
         hedef = null;
         kararNotuKirli = false;
         kararNotuTartismaId = null;
+        kararNotuTemizlendi = false;
+        geciciDurumuSifirla();
         filtreSifirla();
         hedefCiz();
         yenile();
@@ -1439,8 +1497,16 @@ function baslat() {
       m.style.height = Math.min(innerHeight * 0.6, Math.max(48, h0 + y0 - ev.clientY)) + "px";
       document.body.style.paddingBottom = $("moderator").offsetHeight + 32 + "px";
     };
+    const bitir = () => {
+      e.target.removeEventListener("pointermove", tasi);
+      e.target.removeEventListener("pointerup", bitir);
+      e.target.removeEventListener("pointercancel", bitir);
+      e.target.removeEventListener("lostpointercapture", bitir);
+    };
     e.target.addEventListener("pointermove", tasi);
-    e.target.addEventListener("pointerup", () => e.target.removeEventListener("pointermove", tasi), { once: true });
+    e.target.addEventListener("pointerup", bitir);
+    e.target.addEventListener("pointercancel", bitir);
+    e.target.addEventListener("lostpointercapture", bitir);
   });
 
   function yoklamaPlanla() {
@@ -1483,7 +1549,7 @@ if (typeof module !== "undefined" && module.exports) {
     sablonEtiketi, satirlariAyir, yeniTartismaYuk,
     seciciEtiketi, sayfaBasligi, katilKomutu,
     yapiliFinalVarMi, sentezFinalMetni, finalAnlatisiVarMi, finalMetniBicimle, finalKopyaMetni,
-    zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi,
+    zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi, onaylariSifirla, geciciDurumuSifirla, disaAktar,
     aktifFinal, finalYaniti, kararDosyaAdi, kararMarkdown,
     adrDosyaAdi, adrMarkdown,
     tutumGecmisi, tutumDegisimleri, panoMaddeleri, yanitZinciri, tutumSeritCiz, ajanlariCiz, panoCiz, karsilastirmaCiz, filtreYazarGuncelle,

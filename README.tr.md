@@ -27,7 +27,24 @@ agy mcp add --env DEBATE_IDENTITY=gemini debate-table <~/.local/bin/debate-mcp y
 
 Windows'ta `~/.local/bin/debate-mcp.exe`, macOS/Linux'ta `~/.local/bin/debate-mcp` yolunu kullanın.
 
-Antigravity'de `command(debate wait*)` ve `command(debate history*)` komut izinlerini, ayrıca `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` ve `mcp(debate-table/moderator_reply)` araç izinlerini ekleyin.
+Antigravity'de `command(regex:debate wait( .*)?)` ve `command(regex:debate history( .*)?)` komut izinlerini, ayrıca `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` ve `mcp(debate-table/moderator_reply)` araç izinlerini ekleyin. Terminal sandbox açıksa `write_file(<~/.tartisma-masasi tam yolu>)` iznini de ekleyin; aksi halde `debate wait` komutu `unable to open database file` hatası verebilir. Hangi kuralların eksik olduğunu ve nereye ekleneceğini görmek için `debate doctor` çalıştırın.
+
+### Claude Desktop paneli (isteğe bağlı)
+
+Yukarıdaki eklenti yalnızca Claude Code içindir. Paneli normal bir Claude Desktop sohbetinde açmak için Settings → Developer → Edit Config yolunu izleyin ve mevcut ayarları koruyarak sunucuyu ekleyin:
+
+```json
+{
+  "mcpServers": {
+    "debate-table": {
+      "command": "<~/.local/bin/debate-mcp tam yolu>",
+      "env": { "DEBATE_IDENTITY": "claude" }
+    }
+  }
+}
+```
+
+Windows'ta ters eğik çizgileri kaçırın: `C:\\Users\\<kullanıcı>\\.local\\bin\\debate-mcp.exe`. Claude Desktop'ı tamamen kapatıp yeniden açın ve yeni bir sohbette `open debate table` yazın.
 
 ## Kullanım
 
@@ -39,7 +56,7 @@ Aynı işler terminalden de yapılabilir (tek aktif tartışma varsa `[id]` atla
 
 ```
 debate --version                                              # sürümü göster
-debate doctor                                                 # Python, DB, şema, kimlik ve mcp paketini kontrol et
+debate doctor                                                 # Python, DB, kimlik ve Claude/Antigravity kurulumunu kontrol et
 debate list [--json]                                          # tüm tartışmaları listele (bitmişler dahil)
 debate active                                                 # aktif tartışmaları listele
 debate open "konu" [--rounds 2..10] [--step] \

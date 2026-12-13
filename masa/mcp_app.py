@@ -127,6 +127,15 @@ def open_debate_table(debate_id: int | None = None) -> CallToolResult:
                 f"Opened Debate Table ({len(tartismalar)} debates). "
                 f"Selected #{secili_id}: {tartisma['topic']} [{tartisma['status']}]."
             )
+            # Kör turda karşı öneri/moderatör yanıtı modelin görebileceği structured_content'e sızmasın.
+            # Panel tam görünümü app-only `app_get_debate` ile çeker.
+            if tartisma["status"] == "blind":
+                tartisma = {
+                    **tartisma,
+                    "messages": [
+                        m for m in tartisma["messages"] if m.get("kind") not in db.KOR_GIZLI
+                    ],
+                }
         else:
             ozet = "Opened Debate Table (0 debates). Start a new debate from the panel."
 

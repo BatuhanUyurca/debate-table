@@ -112,6 +112,44 @@ def test_open_debate_table_bos_ve_dolu_db():
     assert "error" in hata_metin.lower()
 
 
+def test_open_debate_table_kor_turda_onerileri_sizdirmaz():
+    s = server.sunucu_olustur("claude")
+    did = db.tartisma_ac("Kör tur gizlilik testi")
+    soru_id = db.moderator_yaz(did, "question", "Kapsam ne?")
+    db.moderatore_yanit(did, "claude", soru_id, soru_id, "Gizli yanıtım")
+    db.moderatore_yanit(did, "gemini", soru_id, soru_id, "Diğer gizli yanıt")
+    db.oneri_gonder(
+        did,
+        "claude",
+        soru_id,
+        {"proposal": "Gizli öneri A", "assumptions": "a", "risks": "r", "falsification": "f"},
+    )
+
+    # Kör turda open_debate_table proposal ve moderator_reply mesajlarını sızdırmaz
+    veri, _ = _cagir(s, "open_debate_table", {"debate_id": did})
+    assert veri["ok"] is True
+    assert veri["selected_id"] == did
+    turler = {m["kind"] for m in veri["debate"]["messages"]}
+    assert "proposal" not in turler
+    assert "moderator_reply" not in turler
+    assert "question" in turler
+
+    # Panelin kullandığı app_get_debate moderatör görünümünü eksiksiz döndürür
+    panel_veri, _ = _cagir(s, "app_get_debate", {"debate_id": did})
+    assert any(m["kind"] == "proposal" for m in panel_veri["debate"]["messages"])
+
+    # İkinci öneri gelip kör tur bitince open_debate_table önerileri gösterir
+    db.oneri_gonder(
+        did,
+        "gemini",
+        soru_id,
+        {"proposal": "Öneri B", "assumptions": "a", "risks": "r", "falsification": "f"},
+    )
+    veri_sonra, _ = _cagir(s, "open_debate_table", {"debate_id": did})
+    assert veri_sonra["debate"]["status"] == "debating"
+    assert sum(1 for m in veri_sonra["debate"]["messages"] if m["kind"] == "proposal") == 2
+
+
 def test_app_araclari_uctan_uca_akis():
     s = server.sunucu_olustur("claude")
 

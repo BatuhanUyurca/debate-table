@@ -68,7 +68,7 @@ label.kutu { flex-direction: row; align-items: center; }
 main, #yeniForm { max-width: 72rem; margin: 0 auto; padding: 0 1rem; }
 #yeniForm { margin-top: 1rem; display: flex; flex-direction: column; gap: .75rem; }
 .kart { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 10px; padding: 1rem; }
-.baslik { margin-top: 1rem; padding: 1.25rem; }
+.baslik { position: relative; margin-top: 1rem; padding: 1.25rem; }
 .satir { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .bosluk { flex: 1; }
 .soluk { color: var(--soluk); font-size: .85rem; }
@@ -179,6 +179,8 @@ details.final-bolum[open] > summary { margin-bottom: .35rem; }
 @media (max-width: 640px) {
   .ust { flex-wrap: wrap; }
   .ust select { order: 9; flex-basis: 100%; }
+  .menu { position: static; }
+  .menu-liste { top: auto; right: 1.25rem; margin-top: .3rem; max-width: calc(100% - 2.5rem); }
   .tablo { grid-template-columns: 1fr; }
   #akis .mesaj { width: 100%; }
   .hucre.bas, .hucre.alan:empty { display: none; }

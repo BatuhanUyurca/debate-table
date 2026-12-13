@@ -87,9 +87,9 @@
       </section>
 
       <section id="kararNotuBolum" hidden>
-        <h3 data-t="finalDecision">Nihai Karar</h3>
+        <h3 id="kararNotuBaslik" data-t="finalDecision">Nihai Karar</h3>
         <form id="kararNotuForm" class="kart karar-notu">
-          <textarea id="kararNotu" rows="3" aria-describedby="kararIpucu"></textarea>
+          <textarea id="kararNotu" rows="3" aria-labelledby="kararNotuBaslik" aria-describedby="kararIpucu"></textarea>
           <p id="kararIpucu" class="soluk ipucu" data-t="decisionHint"></p>
           <div class="satir">
             <span id="kararNotuBilgi" class="soluk" role="status"></span>
@@ -112,14 +112,14 @@
 
       <h3 data-t="timeline">Tartışma</h3>
       <div id="filtreCubuk" class="filtre-cubuk" role="search">
-        <input id="filtreAra" type="search" autocomplete="off">
-        <select id="filtreYazar">
+        <input id="filtreAra" type="search" autocomplete="off" aria-label="Search messages">
+        <select id="filtreYazar" aria-label="Filter by author">
           <option value="" data-t="filterAllAuthors">Tüm yazarlar</option>
           <option value="claude">Claude</option>
           <option value="gemini">Gemini</option>
           <option value="user" data-t="user">Sen</option>
         </select>
-        <select id="filtreTur">
+        <select id="filtreTur" aria-label="Filter by type">
           <option value="" data-t="filterAllKinds">Tüm türler</option>
           <option value="argument" data-t="k_argument">argüman</option>
           <option value="final" data-t="k_final">final özeti</option>
@@ -140,7 +140,7 @@
 
   <form id="moderator" class="moderator" hidden>
     <div class="satir">
-      <div class="secim" role="radiogroup">
+      <div id="moderatorTur" class="secim" role="radiogroup" aria-label="Message type">
         <label><input type="radio" name="tur" value="question" checked> <span data-t="question">Soru</span></label>
         <label><input type="radio" name="tur" value="constraint"> <span data-t="constraint">Kısıt</span></label>
       </div>
@@ -148,7 +148,7 @@
     </div>
     <div class="satir">
       <div class="yazi-alani">
-        <textarea id="mesaj" rows="2" required></textarea>
+        <textarea id="mesaj" rows="2" aria-label="Moderator message" required></textarea>
         <span id="tutamac" class="tutamac" aria-hidden="true"></span>
       </div>
       <button type="submit" class="ana" data-t="send">Gönder</button>

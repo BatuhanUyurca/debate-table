@@ -18,6 +18,7 @@ from importlib import metadata, util as importlib_util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import sys
@@ -122,19 +123,31 @@ def _alt_nesne(veri: Any, *anahtarlar: str) -> dict[str, Any]:
     return veri if isinstance(veri, dict) else {}
 
 
-def _yol_sade(yol: str) -> str:
-    """Antigravity kuralları gibi: sürücü harfi yok, ters bölü düz bölü."""
-    yol = yol.replace("\\", "/").rstrip("/").lower()
-    return yol[2:] if yol[1:2] == ":" else yol
+def _yol_sade(yol: str, ev: Path | None = None) -> str:
+    """Yol kuralını karşılaştırma için sadeleştirir (sürücü harfi yok, `~` açılır, `/*`/`/**` temizlenir)."""
+    temiz = yol.strip()
+    if temiz == "~" or temiz.startswith("~/") or temiz.startswith("~\\"):
+        temiz = str(ev if ev is not None else Path.home()) + temiz[1:]
+    temiz = temiz.replace("\\", "/")
+    while temiz.endswith("/**") or temiz.endswith("/*"):
+        temiz = temiz.rsplit("/", 1)[0] or "/"
+    if temiz[1:2] == ":":
+        temiz = temiz[2:]
+    temiz = temiz.lower()
+    if temiz and all(ch == "/" for ch in temiz):
+        return "/"
+    return temiz.rstrip("/")
 
 
-def _yazma_izni_var(izinler: list[str], klasor: Path) -> bool:
-    hedef = _yol_sade(str(klasor))
+def _yazma_izni_var(izinler: list[str], klasor: Path, ev: Path | None = None) -> bool:
+    hedef = _yol_sade(str(klasor), ev)
     for kural in izinler:
         if kural == "write_file(*)":
             return True
         if kural.startswith("write_file(") and kural.endswith(")"):
-            izinli = _yol_sade(kural[len("write_file("):-1])
+            izinli = _yol_sade(kural[len("write_file("):-1], ev)
+            if izinli == "/":
+                return True
             if izinli and (hedef == izinli or hedef.startswith(izinli + "/")):
                 return True
     return False
@@ -142,9 +155,24 @@ def _yazma_izni_var(izinler: list[str], klasor: Path) -> bool:
 
 def _komut_izni_var(izinler: list[str], komut: str) -> bool:
     """Belgelere göre kural düz önektir (Windows'ta tam satır) ya da regex'tir; `debate wait*` eşleşmez."""
-    if "command(*)" in izinler or f"command(regex:{komut}( .*)?)" in izinler:
-        return True
-    return sys.platform != "win32" and f"command({komut})" in izinler
+    ornekler = (komut, f"{komut} 1 --identity gemini")
+    for kural in izinler:
+        if kural == "command(*)":
+            return True
+        if not (kural.startswith("command(") and kural.endswith(")")):
+            continue
+        ic = kural[len("command("):-1]
+        if ic.startswith("regex:"):
+            desen = ic[len("regex:"):]
+            try:
+                if all(re.fullmatch(desen, ornek) for ornek in ornekler):
+                    return True
+            except re.error:
+                continue
+        elif sys.platform != "win32":
+            if all(ornek == ic or ornek.startswith(ic + " ") for ornek in ornekler):
+                return True
+    return False
 
 
 def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
@@ -205,7 +233,7 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         ham = _alt_nesne(veri, *izin_yolu).get("allow")
         izinler = [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
         eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
-        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
+        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor, ev):
             eksik.append(f"write_file({klasor.as_posix()})")
             ekle("WARN", f"{ad} sandbox", f"terminal sandbox is on and may block {klasor} (\"unable to open database file\")")
         if eksik:
@@ -251,6 +279,7 @@ def doktor() -> tuple[bool, str]:
             ekle("FAIL", "SQLite schema", "cannot inspect schema")
         else:
             conn: sqlite3.Connection | None = None
+            sema: int | None = None
             try:
                 conn = sqlite3.connect(yol, timeout=2.0)
                 sema = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -260,14 +289,23 @@ def doktor() -> tuple[bool, str]:
                 if sema == db.SEMA_SURUMU:
                     ekle("OK", "SQLite schema", f"user_version={sema} (current)")
                 elif 0 < sema < db.SEMA_SURUMU:
-                    ekle("WARN", "SQLite schema", f"user_version={sema} (will migrate to {db.SEMA_SURUMU} on next write)")
+                    ekle("WARN", "SQLite schema", f"user_version={sema} (will migrate to {db.SEMA_SURUMU} on next read or write)")
                 elif sema == 0:
                     ekle("WARN", "SQLite schema", f"user_version=0 (uninitialized; expected {db.SEMA_SURUMU})")
                 else:
                     ekle("FAIL", "SQLite schema", f"user_version={sema} (newer than supported {db.SEMA_SURUMU})")
             except (sqlite3.Error, OSError) as e:
                 ekle("FAIL", "Database", f"{yol} ({kaynak}) not accessible: {e}")
-                ekle("FAIL", "SQLite schema", f"cannot read user_version: {e}")
+                if sema is None:
+                    ekle("FAIL", "SQLite schema", f"cannot read user_version: {e}")
+                elif sema == db.SEMA_SURUMU:
+                    ekle("OK", "SQLite schema", f"user_version={sema} (current)")
+                elif 0 < sema < db.SEMA_SURUMU:
+                    ekle("WARN", "SQLite schema", f"user_version={sema} (will migrate to {db.SEMA_SURUMU} on next read or write)")
+                elif sema == 0:
+                    ekle("WARN", "SQLite schema", f"user_version=0 (uninitialized; expected {db.SEMA_SURUMU})")
+                else:
+                    ekle("FAIL", "SQLite schema", f"user_version={sema} (newer than supported {db.SEMA_SURUMU})")
             finally:
                 if conn is not None:
                     conn.close()
@@ -460,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import ui
 
             ui.calistir(x.port, not x.no_browser)
-    except (db.MasaHatasi, OSError) as e:
+    except (db.MasaHatasi, sqlite3.Error, OSError) as e:
         _yazdir({"error": str(e)})
         return 1
     return 0

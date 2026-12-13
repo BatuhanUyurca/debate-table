@@ -110,6 +110,8 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e)})
         except sqlite3.Error:
             return self._json(500, {"error": "Database error"})
+        except OSError:
+            return self._json(500, {"error": "Server error"})
         self._json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
@@ -120,7 +122,9 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(415, {"error": "Content-Type must be application/json"})
         try:
             uzunluk = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= uzunluk <= 64_000:
+            if uzunluk < 0:
+                return self._json(400, {"error": "Invalid Content-Length"})
+            if uzunluk > 64_000:
                 return self._json(413, {"error": "Payload too large"})
             veri = json.loads(self.rfile.read(uzunluk) or b"{}")
             if not isinstance(veri, dict):
@@ -153,10 +157,17 @@ class Isleyici(BaseHTTPRequestHandler):
                 koltuklar = _metin_listesi_dogrula(veri.get("seats"), "seats")
                 if koltuklar is not None and len(koltuklar) != 2:
                     raise ValueError("'seats' must be a list of 2 strings.")
+                ham_adim = veri.get("step_mode")
+                if ham_adim is None:
+                    adim_modu = False
+                elif not isinstance(ham_adim, bool):
+                    raise ValueError("'step_mode' must be a boolean.")
+                else:
+                    adim_modu = ham_adim
                 did = db.tartisma_ac(
                     veri.get("topic"),
                     turlar,
-                    bool(veri.get("step_mode")),
+                    adim_modu,
                     seats=koltuklar,
                     context=baglam,
                     context_files=dosyalar,
@@ -194,6 +205,8 @@ class Isleyici(BaseHTTPRequestHandler):
             self._json(400, {"error": str(e)})
         except sqlite3.Error:
             self._json(500, {"error": "Database error"})
+        except OSError:
+            self._json(500, {"error": "Server error"})
 
 
 class Sunucu(ThreadingHTTPServer):

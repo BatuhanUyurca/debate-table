@@ -372,3 +372,118 @@ def test_cli_doctor_ajan_kurulumu(tmp_path, monkeypatch, capsys):
     cikti = doktor()
     assert "[WARN] Antigravity app: cannot read" in cikti
     assert "[WARN] Antigravity CLI permissions" in cikti
+
+
+def test_cli_sqlite_hatasi_json_ve_cikis_1_doner(tmp_path, monkeypatch, capsys):
+    import sqlite3
+
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+
+    def bozuk(*args, **kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(db, "tartismalar", bozuk)
+    assert cli.main(["list"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "unable to open database file"}
+
+
+def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
+    veri_klasoru = tmp_path / "ev" / ".tartisma-masasi"
+    monkeypatch.setenv("DEBATE_DB", str(veri_klasoru / "m.db"))
+    ev = tmp_path / "ev"
+    gemini = ev / ".gemini"
+
+    def yaz(yol, veri):
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        yol.write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8")
+
+    def doktor():
+        assert cli.main(["doctor"]) == 0
+        return capsys.readouterr().out
+
+    # Claude Code: eklenti yok + bozuk JSON
+    eklenti_yolu = ev / ".claude" / "plugins" / "installed_plugins.json"
+    yaz(eklenti_yolu, {"plugins": {"baska@local": []}})
+    assert "[WARN] Claude Code: debate-table plugin not installed" in doktor()
+
+    yaz(eklenti_yolu, "[]")
+    assert "[WARN] Claude Code: cannot read" in doktor()
+
+    # Antigravity MCP: disabled, olmayan komut, geçersiz kimlik, bozuk JSON
+    mcp_yolu = gemini / "config" / "mcp_config.json"
+    yaz(mcp_yolu, {"mcpServers": {"debate-table": {"disabled": True, "command": sys.executable}}})
+    assert "[WARN] Antigravity MCP: debate-table is disabled" in doktor()
+
+    yaz(mcp_yolu, {"mcpServers": {"debate-table": {"command": "kesinlikle-olmayan-komut-xyz"}}})
+    assert "[WARN] Antigravity MCP: command not found:" in doktor()
+
+    yaz(mcp_yolu, {"mcpServers": {"debate-table": {"command": sys.executable, "env": {"DEBATE_IDENTITY": "user"}}}})
+    assert "[WARN] Antigravity MCP: DEBATE_IDENTITY:" in doktor()
+
+    yaz(mcp_yolu, "{bozuk")
+    assert "[WARN] Antigravity MCP: cannot read" in doktor()
+
+    # Antigravity CLI: geçerli izinler + sandbox (~ ve /** ile) + birleşik regex kuralı
+    cli_yolu = gemini / "antigravity-cli" / "settings.json"
+    yaz(
+        cli_yolu,
+        {
+            "enableTerminalSandbox": True,
+            "permissions": {
+                "allow": [
+                    "command(regex:debate (wait|history)( .*)?)",
+                    "write_file(~/.tartisma-masasi/**)",
+                ]
+            },
+        },
+    )
+    cikti = doktor()
+    assert "[OK] Antigravity CLI permissions: debate commands allowed" in cikti
+    assert "Antigravity CLI sandbox" not in cikti
+
+    # Yardımcı kural eşleştiricileri (wildcard, glob, kök dizin, non-Windows önek)
+    assert cli._yazma_izni_var(["write_file(*)"], veri_klasoru, ev)
+    assert cli._yazma_izni_var(["write_file(/)"], veri_klasoru, ev)
+    assert cli._yazma_izni_var(["write_file(C:/)"], veri_klasoru, ev)
+    assert cli._yazma_izni_var([f"write_file({ev.resolve().as_posix()}/*)"], veri_klasoru, ev)
+    assert cli._yazma_izni_var([f"write_file({veri_klasoru.resolve().as_posix()}/**)"], veri_klasoru, ev)
+    assert not cli._yazma_izni_var(["write_file()"], veri_klasoru, ev)
+
+    assert cli._komut_izni_var(["command(*)"], "debate wait")
+    assert cli._komut_izni_var(["command(regex:debate wait.*)"], "debate wait")
+    assert not cli._komut_izni_var(["command(regex:[bozuk)"], "debate wait")
+    assert not cli._komut_izni_var(["command(debate wait*)"], "debate wait")
+
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    assert cli._komut_izni_var(["command(debate)"], "debate wait")
+    assert cli._komut_izni_var(["command(debate wait)"], "debate wait")
+    assert not cli._komut_izni_var(["command(deb)"], "debate wait")
+
+
+def test_cli_doctor_salt_okunur_db_sema_surumunu_dogru_raporlar(tmp_path, monkeypatch, capsys):
+    import sqlite3
+
+    db_path = tmp_path / "m.db"
+    db.tartisma_ac("salt okunur testi", yol=db_path)
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+
+    gercek_connect = sqlite3.connect
+
+    class SaltOkunurBaglanti:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args, **kwargs):
+            if sql.strip().upper().startswith("BEGIN IMMEDIATE"):
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+            return self._conn.execute(sql, *args, **kwargs)
+
+        def close(self):
+            self._conn.close()
+
+    monkeypatch.setattr(cli.sqlite3, "connect", lambda *a, **kw: SaltOkunurBaglanti(gercek_connect(*a, **kw)))
+    assert cli.main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "[FAIL] Database:" in out
+    assert f"[OK] SQLite schema: user_version={db.SEMA_SURUMU} (current)" in out
+    assert "cannot read user_version" not in out

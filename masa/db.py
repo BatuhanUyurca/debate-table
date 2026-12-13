@@ -118,7 +118,6 @@ SEMA_DEYIMLERI = (
         FOREIGN KEY (debate_id) REFERENCES debates(id) ON DELETE CASCADE
     )""",
 )
-SEMA = ";\n".join(SEMA_DEYIMLERI) + ";\n"
 
 
 def _sabit_check_var_mi(conn: sqlite3.Connection, tablo: str) -> bool:

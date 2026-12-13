@@ -260,3 +260,45 @@ def test_disa_aktar_ozel_koltuklar_md_adr_json(tmp_path):
     # seats alanı eksik olan minimal sözlükte varsayılan koltuklara düşer
     minimal_md = export.disa_aktar_md({"id": 9, "topic": "t", "status": "blind"})
     assert "- **Seats:** claude vs gemini" in minimal_md
+
+
+def test_disa_aktar_adr_reddedilen_finali_onayli_gibi_gostermez(tmp_path):
+    db_path = tmp_path / "m.db"
+    did = db.tartisma_ac("Reddedilen final ADR testi", max_rounds=2, yol=db_path)
+    db.oneri_gonder(
+        did,
+        "claude",
+        0,
+        {"proposal": "A", "assumptions": "a", "risks": "r", "falsification": "f"},
+        yol=db_path,
+    )
+    db.oneri_gonder(
+        did,
+        "gemini",
+        0,
+        {"proposal": "B", "assumptions": "a", "risks": "r", "falsification": "f"},
+        yol=db_path,
+    )
+    after_c = db.durum(did, "claude", yol=db_path)["next_after"]
+    db.arguman_gonder(did, "claude", after_c, "arg1", "karsiyim", yol=db_path)
+    after_g = db.durum(did, "gemini", yol=db_path)["next_after"]
+    db.arguman_gonder(did, "gemini", after_g, "arg2", "karsiyim", yol=db_path)
+    after_c = db.durum(did, "claude", yol=db_path)["next_after"]
+    db.final_oner(
+        did,
+        "claude",
+        after_c,
+        agreed=["Tek taraflı iddia"],
+        disagreements=["Büyük anlaşmazlık"],
+        user_decisions=["Karar bekleniyor"],
+        yol=db_path,
+    )
+    after_g = db.durum(did, "gemini", yol=db_path)["next_after"]
+    db.final_yanitla(did, "gemini", after_g, approve=False, note="Riskler eksik.", yol=db_path)
+
+    adr = export.disa_aktar_adr(db.kullanici_gorunumu(did, yol=db_path))
+    assert "**Status:** Unresolved" in adr
+    assert "## Final Proposal (Rejected)" in adr
+    assert "Rejected. Reason: Riskler eksik." in adr
+    assert "### Proposed Agreed" in adr
+    assert "\n## Agreed\n" not in adr

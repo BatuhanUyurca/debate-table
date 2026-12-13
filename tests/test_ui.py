@@ -65,7 +65,9 @@ def test_sayfa_ve_guvenlik_basliklari(adres):
     kod, govde = _istek(adres + "/")
     assert kod == 200 and b"/app.js" in govde
     with OPENER.open(adres + "/") as y:
-        assert "default-src 'self'" in y.headers["Content-Security-Policy"]
+        csp = y.headers["Content-Security-Policy"]
+        assert "default-src 'self'" in csp
+        assert "frame-ancestors 'none'" in csp
         assert y.headers["X-Content-Type-Options"] == "nosniff"
         assert y.headers["Cache-Control"] == "no-store"
 
@@ -76,8 +78,8 @@ def test_yabanci_host_ve_json_olmayan_post_reddedilir(adres):
     assert _istek(adres + "/api/debates", {"topic": "x"}, tur="application/jsonx")[0] == 415
 
 
-def test_negatif_ve_buyuk_content_length_413_doner(adres):
-    for uzunluk in ("-1", "64001"):
+def test_negatif_ve_buyuk_content_length_reddedilir(adres):
+    for uzunluk, beklenen in (("-1", 400), ("64001", 413)):
         c = http.client.HTTPConnection("127.0.0.1", _port(adres), timeout=5)
         try:
             c.putrequest("POST", "/api/debates")
@@ -86,7 +88,7 @@ def test_negatif_ve_buyuk_content_length_413_doner(adres):
             c.endheaders()
             yanit = c.getresponse()
             yanit.read()
-            assert yanit.status == 413
+            assert yanit.status == beklenen
         finally:
             c.close()
 
@@ -195,6 +197,19 @@ def test_veritabani_hatasi_500_json_doner(adres, monkeypatch):
     assert kod == 500
     assert json.loads(govde) == {"error": "Database error"}
 
+    def bozuk_os(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(db, "tartismalar", bozuk_os)
+    kod_os, govde_os = _istek(adres + "/api/debates")
+    assert kod_os == 500
+    assert json.loads(govde_os) == {"error": "Server error"}
+
+    monkeypatch.setattr(db, "tartisma_ac", bozuk_os)
+    kod_post, govde_post = _istek(adres + "/api/debates", {"topic": "x"})
+    assert kod_post == 500
+    assert json.loads(govde_post) == {"error": "Server error"}
+
 
 def test_etag_ve_304_not_modified(tmp_path, monkeypatch):
     monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
@@ -216,7 +231,9 @@ def test_etag_ve_304_not_modified(tmp_path, monkeypatch):
             assert kod == 304 and govde == b""
             assert b304.get("ETag") == etag1
             assert b304.get("Cache-Control") == "no-store"
-            assert "default-src 'self'" in (b304.get("Content-Security-Policy") or "")
+            csp304 = b304.get("Content-Security-Policy") or ""
+            assert "default-src 'self'" in csp304
+            assert "frame-ancestors 'none'" in csp304
             assert b304.get("X-Content-Type-Options") == "nosniff"
             assert sunucu.istek_geldi.is_set()
 
@@ -293,6 +310,8 @@ def test_tartisma_acma_gecersiz_alan_tipleri_400_doner(adres):
         {"topic": "x", "constraints": "tek kisit"},
         {"topic": "x", "constraints": [True]},
         {"topic": "x", "constraints": [""]},
+        {"topic": "x", "step_mode": "false"},
+        {"topic": "x", "step_mode": 1},
     ]
     for yuk in gecersizler:
         kod, govde = _istek(adres + "/api/debates", yuk)

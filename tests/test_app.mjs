@@ -1222,3 +1222,229 @@ test("yapiliFinalCiz biten tartismada kararlari one alir, uzlasilanlari katlar",
   assert.equal(suren.children[0].className, "govde");
   assert.equal(suren.children[1].tagName, "DIV");
 });
+
+test("mcp_bridge.js ev.source dogrulamasi, bilinmeyen istek -32601 ve zaman asimi sonrasi yeniden deneme", async () => {
+  const bridge = yukleKopru();
+  const { win, doc, gidenler, cssDegiskenler, hosttanGonder } = sahteHostOrtam();
+  const baskaPencere = { postMessage() {} };
+  const kopru = bridge.kopruOlustur({ win, doc, zamanAsimiMs: 30 });
+
+  try {
+    // 1. Ilk baslat() zaman asimina ugrar; yabanci ev.source yaniti yoksayilmali
+    const ilkBaslat = kopru.baslat();
+    assert.equal(gidenler.length, 1);
+    const ilkId = gidenler[0].id;
+    // Yabanci kaynakli yanit ve bildirim yoksayilmali
+    kopru.mesajIsle({
+      source: baskaPencere,
+      data: { jsonrpc: "2.0", id: ilkId, result: { hostContext: { theme: "dark" } } },
+    });
+    kopru.mesajIsle({
+      source: baskaPencere,
+      data: {
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: { theme: "dark", styles: { variables: { "--color-background-primary": "#000" } } },
+      },
+    });
+    await assert.rejects(() => ilkBaslat, /MCP bridge timeout: ui\/initialize/);
+    assert.equal(doc.documentElement.dataset.theme, undefined);
+    assert.equal(cssDegiskenler.size, 0);
+
+    // 2. Sonraki transport() cagrisi ui/initialize'i yeniden deneyip basarmali
+    win.parent.postMessage = (msg) => {
+      gidenler.push(msg);
+      if (msg.method === "ui/initialize") {
+        queueMicrotask(() => kopru.mesajIsle({
+          source: win.parent,
+          data: { jsonrpc: "2.0", id: msg.id, result: { hostContext: { theme: "light" } } },
+        }));
+      } else if (msg.method === "tools/call") {
+        queueMicrotask(() => kopru.mesajIsle({
+          source: win.parent,
+          data: { jsonrpc: "2.0", id: msg.id, result: { structuredContent: { ok: true, debates: [{ id: 1 }] } } },
+        }));
+      }
+    };
+    const liste = await kopru.transport("/api/debates");
+    assert.deepEqual(JSON.parse(JSON.stringify(liste)), [{ id: 1 }]);
+    assert.equal(doc.documentElement.dataset.theme, "light");
+
+    // 3. Bilinmeyen gelen istek (id != null) icin JSON-RPC -32601 donmeli
+    kopru.mesajIsle({ source: win.parent, data: { jsonrpc: "2.0", id: "req-9", method: "ui/unknown" } });
+    const sonGiden = JSON.parse(JSON.stringify(gidenler.at(-1)));
+    assert.equal(sonGiden.id, "req-9");
+    assert.equal(sonGiden.error.code, -32601);
+    assert.match(sonGiden.error.message, /ui\/unknown/);
+  } finally {
+    kopru.kapat();
+  }
+});
+
+test("disaAktar panelde panoya kopyalar, zamanlayiciyi yeniler, hatada copyFailed gosterir; tarayicida indirir", async () => {
+  const hataEl = new SahteEleman("p");
+  let kopyalanan = "";
+  let kopyaBasarili = true;
+  let sonrakiId = 1;
+  const aktifZamanlayicilar = new Map();
+  const iptalEdilenler = [];
+  const indirilenler = [];
+
+  const mod = { exports: {} };
+  const ctx = {
+    module: mod,
+    exports: mod.exports,
+    Date, JSON, Math, Array, Object, String, Number, Boolean, Error, RegExp, console,
+    Blob: class { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
+    URL: {
+      createObjectURL: () => "blob:mock-url",
+      revokeObjectURL: () => {},
+    },
+    setTimeout: (fn) => {
+      const id = sonrakiId++;
+      aktifZamanlayicilar.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => {
+      iptalEdilenler.push(id);
+      aktifZamanlayicilar.delete(id);
+    },
+    navigator: {
+      clipboard: {
+        writeText: async (s) => {
+          if (!kopyaBasarili) throw new Error("denied");
+          kopyalanan = s;
+        },
+      },
+    },
+    window: { __MASA_TRANSPORT__: async () => ({}) },
+  };
+  vm.runInNewContext(APP_SRC, ctx, { filename: APP_PATH });
+  ctx.document = {
+    getElementById: (id) => (id === "hata" ? hataEl : null),
+    createElement: (tag) => {
+      const el = new SahteEleman(tag);
+      if (tag === "a") el.click = () => { indirilenler.push({ href: el.href, download: el.download }); };
+      return el;
+    },
+  };
+
+  const dugme = new SahteEleman("button");
+  dugme.dataset.t = "cpFinal";
+  dugme.textContent = mod.exports.METIN.en.cpFinal;
+
+  // Panel modu: iki hizli tiklama ilk zamanlayiciyi iptal etmeli
+  await mod.exports.disaAktar(dugme, "debate-1.md", "# Final", "text/markdown");
+  assert.equal(kopyalanan, "# Final");
+  assert.equal(dugme.textContent, mod.exports.METIN.en.copied);
+  await mod.exports.disaAktar(dugme, "debate-1.md", "# Final 2", "text/markdown");
+  assert.equal(iptalEdilenler.length, 1);
+  // Kalan tek zamanlayici calisinca etiket eski haline doner
+  for (const fn of aktifZamanlayicilar.values()) fn();
+  assert.equal(dugme.textContent, mod.exports.METIN.en.cpFinal);
+
+  // Panel modu: kopyalama basarisizsa hata mesaji gosterilir
+  kopyaBasarili = false;
+  await mod.exports.disaAktar(dugme, "debate-1.md", "# Fail", "text/markdown");
+  assert.equal(hataEl.textContent, mod.exports.METIN.en.copyFailed);
+
+  // Tarayici modu (__MASA_TRANSPORT__ yok): dosya indirir
+  delete ctx.window.__MASA_TRANSPORT__;
+  await mod.exports.disaAktar(dugme, "debate-1-adr.md", "# ADR", "text/markdown");
+  assert.deepEqual(indirilenler, [{ href: "blob:mock-url", download: "debate-1-adr.md" }]);
+});
+
+test("panoCiz bos, final sonrasi ve uzlasilan durumlarini dogru cizer", () => {
+  const mod = { exports: {} };
+  const ctx = { module: mod, exports: mod.exports, setTimeout, clearTimeout };
+  vm.runInNewContext(APP_SRC, ctx, { filename: APP_PATH });
+  ctx.document = { createElement: (tag) => new SahteEleman(tag) };
+  const f = mod.exports;
+
+  // Acik anlasmazlik yok -> boardNone
+  const bos = f.panoCiz([], "en", ["claude", "gemini"], false);
+  assert.equal(bos.length, 1);
+  assert.equal(bos[0].children[0].textContent, "Open disagreements (0)");
+  assert.equal(bos[0].children[1].textContent, "No open disagreements.");
+
+  // Final var + uzlasilan maddeler var -> boardLast + <details> boardAgreed
+  const mesajlar = [
+    { id: 3, from: "claude", kind: "argument", body: { stance: "kismen", agrees: ["Keep SQLite"], disagrees: ["Cache size"] } },
+  ];
+  const bitmis = f.panoCiz(mesajlar, "en", ["claude", "gemini"], true);
+  assert.equal(bitmis.length, 2);
+  assert.equal(bitmis[0].children[0].textContent, "Last objections before the final (1)");
+  assert.equal(bitmis[1].tagName, "DETAILS");
+  assert.equal(bitmis[1].className, "final-bolum final-agreed");
+  assert.equal(bitmis[1].children[0].textContent, "Agreed points (1)");
+  assert.match(bitmis[1].children[1].textContent, /Keep SQLite — claude #3/);
+});
+
+test("mesajCiz tutum degisimi rozeti, data-zincir, satirIci guvenli donusum ve gecici durum sifirlama", () => {
+  const mod = { exports: {} };
+  const ctx = {
+    module: mod,
+    exports: mod.exports,
+    Date, JSON, Math, Array, Object, String, Number, Boolean, Error, RegExp, console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+  vm.runInNewContext(APP_SRC, ctx, { filename: APP_PATH });
+
+  const kapatBtn = new SahteEleman("button");
+  kapatBtn.dataset.t = "close";
+  const silBtn = new SahteEleman("button");
+  silBtn.dataset.t = "delete";
+  const mesajEl = new SahteEleman("li");
+  mesajEl.id = "m5";
+  const siniflar = new Set(["zincir"]);
+  mesajEl.classList = {
+    toggle: (ad, acik) => { if (acik) siniflar.add(ad); else siniflar.delete(ad); },
+  };
+  ctx.document = {
+    createElement: (tag) => new SahteEleman(tag),
+    getElementById: (id) => ({ kapat: kapatBtn, sil: silBtn }[id] || null),
+    querySelectorAll: () => [mesajEl],
+  };
+  const f = mod.exports;
+
+  // satirIci non-string degerlerde hata firlatmamali
+  const span = new SahteEleman("span");
+  f.satirIci(span, null);
+  f.satirIci(span, 42);
+  assert.equal(span.textContent, "42");
+
+  // mesajCiz: oncekiTutum rozeti + stanceChanged + data-zincir
+  const li = f.mesajCiz(
+    { id: 5, from: "claude", kind: "argument", reply_to: 4, body: { content: "Agreed now", stance: "katiliyorum" } },
+    false,
+    { oncekiTutum: "karsiyim" },
+  );
+  assert.match(li.className, /\btutum-degisti\b/);
+  const ust = li.children[0];
+  assert.ok(ust.children.some((c) => c.className === "degisim" && c.textContent === f.METIN.en.stanceChanged));
+  const zincirLink = ust.children.find((c) => c.tagName === "A" && c.href === "#m4");
+  assert.equal(zincirLink?.dataset?.zincir, "5");
+
+  // karsilastirmaCiz: bos durum ve hucre id/data-ajan
+  const bosOneri = f.karsilastirmaCiz(ornekTartisma({ messages: [] }), true, "en");
+  assert.equal(bosOneri.textContent, f.METIN.en.notYet);
+  const doluOneri = f.karsilastirmaCiz(ornekTartisma({
+    messages: [{ id: 1, from: "claude", kind: "proposal", body: { proposal: "P1" } }],
+  }), false, "en");
+  const ilkHucre = doluOneri.children.find((c) => c.id === "m1");
+  assert.ok(ilkHucre);
+  assert.equal(ilkHucre.dataset.ajan, "claude");
+
+  // panelOnayi kurulu iken geciciDurumuSifirla() hem onaylari hem zincir vurgusunu temizlemeli
+  assert.equal(f.panelOnayi(kapatBtn, 7, "closeSure"), false);
+  assert.equal(f.panelOnayi(silBtn, 7, "deleteSure"), false);
+  assert.equal(kapatBtn.dataset.t, "closeSure");
+  assert.equal(silBtn.dataset.t, "deleteSure");
+  f.geciciDurumuSifirla();
+  assert.equal(kapatBtn.dataset.t, "close");
+  assert.equal(kapatBtn.onay, null);
+  assert.equal(silBtn.dataset.t, "delete");
+  assert.equal(silBtn.onay, null);
+  assert.equal(siniflar.has("zincir"), false);
+});

@@ -114,13 +114,22 @@
 
     let istekId = 0;
     const bekleyenler = new Map();
+    let hazir = false;
+    let baslatHata = false;
+    let baslatSoz = null;
     let hazirCoz = null;
     let hazirRed = null;
-    let baslatildi = false;
-    const hazirSoz = new Promise((resolve, reject) => {
-      hazirCoz = resolve;
-      hazirRed = reject;
-    });
+    let hazirSoz = null;
+
+    function hazirSozKur() {
+      hazirSoz = new Promise((resolve, reject) => {
+        hazirCoz = resolve;
+        hazirRed = reject;
+      });
+      // baslat() başarısız olduğunda unhandled rejection oluşmasın.
+      hazirSoz.catch(() => {});
+    }
+    hazirSozKur();
 
     function gonder(mesaj) {
       win.parent.postMessage(mesaj, "*");
@@ -160,6 +169,7 @@
     }
 
     function mesajIsle(ev) {
+      if (ev && ev.source != null && ev.source !== win.parent) return;
       const veri = ev && ev.data;
       if (!veri || typeof veri !== "object" || veri.jsonrpc !== "2.0") return;
 
@@ -184,6 +194,12 @@
       if (veri.id != null && typeof veri.method === "string") {
         if (veri.method === "ping") {
           gonder({ jsonrpc: "2.0", id: veri.id, result: {} });
+        } else {
+          gonder({
+            jsonrpc: "2.0",
+            id: veri.id,
+            error: { code: -32601, message: `Method not found: ${veri.method}` },
+          });
         }
         return;
       }
@@ -221,32 +237,50 @@
     }
 
     async function baslat() {
-      if (baslatildi) return hazirSoz;
-      baslatildi = true;
-      try {
-        const sonuc = await istekGonder("ui/initialize", {
-          protocolVersion: PROTOKOL_SURUMU,
-          appInfo: UYGULAMA_BILGISI,
-          appCapabilities: {},
-        });
-        if (sonuc && sonuc.hostContext) {
-          temaUygula(doc, sonuc.hostContext);
-        }
-        bildirimGonder("ui/notifications/initialized", {});
-        if (typeof win.ResizeObserver === "function" && doc && doc.body) {
-          boyutGozcusu = new win.ResizeObserver(boyutBildir);
-          boyutGozcusu.observe(doc.body);
-        }
-        hazirCoz(sonuc || {});
-        return sonuc || {};
-      } catch (err) {
-        hazirRed(err);
-        throw err;
+      if (hazir) return hazirSoz;
+      if (baslatSoz) return baslatSoz;
+      if (baslatHata) {
+        baslatHata = false;
+        hazirSozKur();
       }
+      baslatSoz = (async () => {
+        try {
+          const sonuc = await istekGonder("ui/initialize", {
+            protocolVersion: PROTOKOL_SURUMU,
+            appInfo: UYGULAMA_BILGISI,
+            appCapabilities: {},
+          });
+          if (sonuc && sonuc.hostContext) {
+            temaUygula(doc, sonuc.hostContext);
+          }
+          bildirimGonder("ui/notifications/initialized", {});
+          if (typeof win.ResizeObserver === "function" && doc && doc.body) {
+            if (boyutGozcusu) boyutGozcusu.disconnect();
+            boyutGozcusu = new win.ResizeObserver(boyutBildir);
+            boyutGozcusu.observe(doc.body);
+          }
+          hazir = true;
+          hazirCoz(sonuc || {});
+          return sonuc || {};
+        } catch (err) {
+          baslatHata = true;
+          hazirRed(err);
+          throw err;
+        } finally {
+          baslatSoz = null;
+        }
+      })();
+      return baslatSoz;
     }
 
     async function aracCagir(name, args = {}) {
-      await hazirSoz;
+      if (!hazir) {
+        if (baslatHata) {
+          await baslat();
+        } else {
+          await hazirSoz;
+        }
+      }
       const sonuc = await istekGonder("tools/call", { name, arguments: args });
       return aracSonucuCoz(sonuc);
     }
@@ -268,7 +302,7 @@
       bekleyenler.clear();
     }
 
-    return { baslat, aracCagir, transport, kapat, mesajIsle, hazirSoz };
+    return { baslat, aracCagir, transport, kapat, mesajIsle, get hazirSoz() { return hazirSoz; } };
   }
 
   function iframeIcindeMi() {

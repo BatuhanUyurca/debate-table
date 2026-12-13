@@ -367,11 +367,42 @@ def disa_aktar_adr(gorunum: dict[str, Any]) -> str:
         satirlar.append("")
 
     # Final özeti: 3 parçalı yapısal veya eski tek-metin final
-    son_final, _ = _son_final_ve_yanit(mesajlar)
+    son_final, son_yanit = _son_final_ve_yanit(mesajlar)
     if son_final is not None:
         body = son_final.get("body") or {}
+        reddedildi = son_yanit is not None and not (son_yanit.get("body") or {}).get("approve")
         yapisal, agreed, disagreements, user_decisions = _yapisal_final(body)
-        if yapisal:
+        if reddedildi:
+            oneren = _gonderen_adi(son_final.get("from", ""))
+            red_notu = ((son_yanit.get("body") or {}).get("note") or "").strip()
+            satirlar.append("## Final Proposal (Rejected)")
+            satirlar.append("")
+            detay = f" Reason: {red_notu}" if red_notu else ""
+            satirlar.append(f"_Proposed by {oneren} (#{son_final.get('id', '')}) — Rejected.{detay}_")
+            satirlar.append("")
+            if yapisal:
+                satirlar.append("### Proposed Agreed")
+                satirlar.append("")
+                satirlar.extend(_madde_satirlari(agreed))
+                satirlar.append("")
+                satirlar.append("### Proposed Disagreements")
+                satirlar.append("")
+                satirlar.extend(_madde_satirlari(disagreements))
+                satirlar.append("")
+                satirlar.append("### Decisions Left to User")
+                satirlar.append("")
+                satirlar.extend(_madde_satirlari(user_decisions))
+                satirlar.append("")
+                ekstra = _final_icerik_ekstra_mi(body, agreed, disagreements, user_decisions)
+                if ekstra:
+                    satirlar.append("### Final Summary Notes")
+                    satirlar.append("")
+                    satirlar.append(ekstra)
+                    satirlar.append("")
+            else:
+                satirlar.append(body.get("content", ""))
+                satirlar.append("")
+        elif yapisal:
             satirlar.append("## Agreed")
             satirlar.append("")
             satirlar.extend(_madde_satirlari(agreed))

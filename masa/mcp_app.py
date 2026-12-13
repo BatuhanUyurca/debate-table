@@ -23,7 +23,9 @@ from . import db, export
 APP_URI = "ui://debate-table/app.html"
 APP_MIME = "text/html;profile=mcp-app"
 
-_KAYNAK_META: dict[str, Any] = {"ui": {"prefersBorder": False}}
+_KAYNAK_META: dict[str, Any] = {
+    "ui": {"prefersBorder": False, "permissions": {"clipboardWrite": {}}}
+}
 _GIRIS_META: dict[str, Any] = {
     "ui": {"resourceUri": APP_URI},
     "com.google.antigravity/ui": {

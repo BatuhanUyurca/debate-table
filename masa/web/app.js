@@ -20,7 +20,7 @@ const METIN = {
     approve: "onayladı", reject: "reddetti", user: "Sen", result: "Final özeti", standing: "Son duruş",
     s_katiliyorum: "katılıyor", s_kismen: "kısmen", s_karsiyim: "karşı",
     h_question: "İki ajan da yanıtlar", h_objection: "İtirazının gerekçesi",
-    dlFinal: "Kararı indir", dlAdr: "ADR indir", dlAll: "Tümünü indir", delete: "Sil", deleteAsk: "Bu tartışma kalıcı olarak silinsin mi? Geri alınamaz.", h_constraint: "Her turda iki ajana da gösterilir",
+    dlFinal: "Kararı indir", dlAdr: "ADR indir", dlAll: "Tümünü indir", cpFinal: "Kararı kopyala", cpAdr: "ADR kopyala", cpAll: "Tümünü kopyala", copyFailed: "Panoya kopyalanamadı.", closeSure: "Emin misin?", deleteSure: "Kalıcı silinsin mi?", delete: "Sil", deleteAsk: "Bu tartışma kalıcı olarak silinsin mi? Geri alınamaz.", h_constraint: "Her turda iki ajana da gösterilir",
     copy: "Kopyala", copied: "Kopyalandı", titlePaused: "Duraklatıldı", titleDone: "Bitti",
     template: "Şablon", tpl_custom: "Özel", tpl_architecture: "Mimari Karar", tpl_critique: "Tasarım Eleştirisi", tpl_tradeoff: "Trade-off",
     initialContext: "Başlangıç bağlamı (isteğe bağlı)", contextLabel: "Bağlam / özet",
@@ -57,7 +57,7 @@ const METIN = {
     approve: "approved", reject: "rejected", user: "You", result: "Final summary", standing: "Latest positions",
     s_katiliyorum: "agrees", s_kismen: "partly", s_karsiyim: "disagrees",
     h_question: "Both agents reply", h_objection: "Why you object",
-    dlFinal: "Download decision", dlAdr: "Download ADR", dlAll: "Download all", delete: "Delete", deleteAsk: "Delete this debate permanently? This cannot be undone.", h_constraint: "Shown to both agents every round",
+    dlFinal: "Download decision", dlAdr: "Download ADR", dlAll: "Download all", cpFinal: "Copy decision", cpAdr: "Copy ADR", cpAll: "Copy all", copyFailed: "Could not copy to the clipboard.", closeSure: "Are you sure?", deleteSure: "Delete permanently?", delete: "Delete", deleteAsk: "Delete this debate permanently? This cannot be undone.", h_constraint: "Shown to both agents every round",
     copy: "Copy", copied: "Copied", titlePaused: "Paused", titleDone: "Done",
     template: "Template", tpl_custom: "Custom", tpl_architecture: "Architectural Decision", tpl_critique: "Design Critique", tpl_tradeoff: "Trade-off",
     initialContext: "Initial context (optional)", contextLabel: "Context / seed brief",
@@ -1071,6 +1071,49 @@ async function kilitle(dugme, is) {
   finally { dugme.disabled = false; }
 }
 
+function panelMi() {
+  return typeof window !== "undefined" && typeof window.__MASA_TRANSPORT__ === "function";
+}
+
+// data-t de değişir: dil değişince etiket doğru kalır.
+function etiketle(dugme, anahtar) {
+  dugme.dataset.t = anahtar;
+  dugme.textContent = t(anahtar);
+}
+
+// MCP App sandbox'ı confirm() penceresini engeller: düğme aynı tartışma için ikinci tıklamada onaylar.
+function panelOnayi(dugme, did, soru) {
+  if (dugme.onay?.did === did) {
+    if (Date.now() - dugme.onay.an < 500) return false; // çift tıklama onay sayılmaz
+    dugme.onay.sifirla();
+    return true;
+  }
+  dugme.onay?.sifirla();
+  const asil = dugme.dataset.t;
+  const zamanlayici = setTimeout(() => dugme.onay?.sifirla(), 4000);
+  const sifirla = () => {
+    clearTimeout(zamanlayici);
+    dugme.onay = null;
+    etiketle(dugme, asil);
+  };
+  dugme.onay = { did, an: Date.now(), sifirla };
+  dugme.setAttribute("aria-live", "polite");
+  etiketle(dugme, soru);
+  return false;
+}
+
+// Sandbox indirmeyi de engelleyebilir: panelde dosya yerine metin panoya gider.
+async function disaAktar(dugme, ad, metin, tur) {
+  if (!panelMi()) return indir(ad, metin, tur);
+  $("hata").textContent = "";
+  if (!await panoyaKopyala(metin)) {
+    $("hata").textContent = t("copyFailed");
+    return;
+  }
+  dugme.textContent = t("copied");
+  setTimeout(() => { dugme.textContent = t(dugme.dataset.t); }, 1500);
+}
+
 function indir(ad, metin, tur) {
   const url = URL.createObjectURL(new Blob([metin], { type: tur }));
   const a = el("a");
@@ -1218,7 +1261,7 @@ function baslat() {
       const dugme = $(id);
       if (!son || dugme.disabled) return;
       const did = son.id;
-      if (eylem === "close" && !confirm(t("closeAsk"))) return;
+      if (eylem === "close" && !(panelMi() ? panelOnayi(dugme, did, "closeSure") : confirm(t("closeAsk")))) return;
       await kilitle(dugme, async () => {
         $("hata").textContent = "";
         try { await api(`/api/debates/${did}/${eylem}`, {}); yenile(); }
@@ -1231,24 +1274,27 @@ function baslat() {
     if (!son) return;
     const md = kararMarkdown(son, dil);
     if (!md) return;
-    indir(kararDosyaAdi(son.id, dil), md, "text/markdown");
+    disaAktar($("indirKarar"), kararDosyaAdi(son.id, dil), md, "text/markdown");
   });
   $("indirAdr").addEventListener("click", () => {
     if (!son) return;
     const md = adrMarkdown(son, dil);
     if (!md) return;
-    indir(adrDosyaAdi(son.id), md, "text/markdown");
+    disaAktar($("indirAdr"), adrDosyaAdi(son.id), md, "text/markdown");
   });
   $("indirTum").addEventListener("click", () => {
     if (!son) return;
-    indir(`debate-${son.id}.json`, JSON.stringify(son, null, 2), "application/json");
+    disaAktar($("indirTum"), `debate-${son.id}.json`, JSON.stringify(son, null, 2), "application/json");
   });
   $("sil").addEventListener("click", async () => {
     const dugme = $("sil");
     // Ekranda görünen tartışma silinir (son), seçicideki değil.
     if (!son || dugme.disabled) return;
     const { id, topic } = son;
-    if (!confirm(`#${id} · ${topic.slice(0, 80)}\n\n${t("deleteAsk")}`)) return;
+    const onay = panelMi()
+      ? panelOnayi(dugme, id, "deleteSure")
+      : confirm(`#${id} · ${topic.slice(0, 80)}\n\n${t("deleteAsk")}`);
+    if (!onay) return;
     await kilitle(dugme, async () => {
       $("hata").textContent = "";
       try {
@@ -1294,6 +1340,11 @@ function baslat() {
     yoklamaPlanla();
   });
 
+  if (panelMi()) {
+    for (const [id, anahtar] of [["indirKarar", "cpFinal"], ["indirAdr", "cpAdr"], ["indirTum", "cpAll"]]) {
+      $(id).dataset.t = anahtar;
+    }
+  }
   dilUygula();
   yenile().finally(yoklamaPlanla);
 }
@@ -1315,7 +1366,7 @@ if (typeof module !== "undefined" && module.exports) {
     sablonEtiketi, satirlariAyir, yeniTartismaYuk,
     seciciEtiketi, sayfaBasligi, katilKomutu,
     yapiliFinalVarMi, sentezFinalMetni, finalAnlatisiVarMi, finalMetniBicimle, finalKopyaMetni,
-    zamanBicimle, panoyaKopyala, kopyalaDugmesi,
+    zamanBicimle, panoyaKopyala, kopyalaDugmesi, panelOnayi,
     aktifFinal, finalYaniti, kararDosyaAdi, kararMarkdown,
     adrDosyaAdi, adrMarkdown,
     tutumGecmisi, tutumSeritCiz, ajanlariCiz, durusCiz, karsilastirmaCiz, filtreYazarGuncelle,

@@ -1113,3 +1113,58 @@ test("mcp_bridge.js transport yonlendirmesi: GET, POST, el sikisma bekleme ve ha
     kopru.kapat();
   }
 });
+
+test("mcp_bridge.js el sikisma sonrasi size-changed gonderir: ust sinir var, ayni boyut tekrarlanmaz", async () => {
+  const bridge = yukleKopru();
+  const { win, doc, gidenler, hosttanGonder } = sahteHostOrtam();
+  let yukseklik = 320.4, tetikle = null, kesildi = false;
+  win.innerWidth = 720;
+  doc.body = { getBoundingClientRect: () => ({ height: yukseklik }) };
+  win.ResizeObserver = class {
+    constructor(fn) { tetikle = fn; }
+    observe(hedef) { assert.equal(hedef, doc.body); }
+    disconnect() { kesildi = true; }
+  };
+  const kopru = bridge.kopruOlustur({ win, doc, zamanAsimiMs: 2000 });
+  const baslatSoz = kopru.baslat();
+  assert.equal(tetikle, null);
+  hosttanGonder({ jsonrpc: "2.0", id: gidenler[0].id, result: {} });
+  await baslatSoz;
+
+  tetikle();
+  tetikle();
+  yukseklik = 4000;
+  tetikle();
+  const boyutlar = gidenler.filter((m) => m.method === "ui/notifications/size-changed").map((m) => ({ ...m.params }));
+  assert.deepEqual(boyutlar, [{ width: 720, height: 321 }, { width: 720, height: 700 }]);
+  kopru.kapat();
+  assert.equal(kesildi, true);
+});
+
+test("panelOnayi ikinci tiklamada onaylar; cift tiklama ve baska tartisma onay sayilmaz", () => {
+  let simdi = 1000, zamanAsimi = null;
+  const uyg = yukleApp({
+    Date: { now: () => simdi },
+    setTimeout: (fn) => { zamanAsimi = fn; return 1; },
+    clearTimeout: () => { zamanAsimi = null; },
+  });
+  const dugme = new SahteEleman("button");
+  dugme.dataset.t = "delete";
+
+  assert.equal(uyg.panelOnayi(dugme, 7, "deleteSure"), false);
+  assert.equal(dugme.textContent, uyg.METIN.en.deleteSure);
+  simdi += 200;
+  assert.equal(uyg.panelOnayi(dugme, 7, "deleteSure"), false);
+  simdi += 1000;
+  assert.equal(uyg.panelOnayi(dugme, 8, "deleteSure"), false);
+  simdi += 1000;
+  assert.equal(uyg.panelOnayi(dugme, 8, "deleteSure"), true);
+  assert.equal(dugme.textContent, uyg.METIN.en.delete);
+
+  // Sure dolunca onay duser
+  assert.equal(uyg.panelOnayi(dugme, 8, "deleteSure"), false);
+  zamanAsimi();
+  assert.equal(dugme.dataset.t, "delete");
+  simdi += 1000;
+  assert.equal(uyg.panelOnayi(dugme, 8, "deleteSure"), false);
+});

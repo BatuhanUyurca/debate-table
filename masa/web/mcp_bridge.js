@@ -6,6 +6,8 @@
   const PROTOKOL_SURUMU = "2026-01-26";
   const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.3.0" };
   const VARSAYILAN_ZAMAN_ASIMI_MS = 15000;
+  // Alttan sabit yazı alanı görünür kalsın diye uzun tartışma panelin içinde kayar.
+  const EN_FAZLA_YUKSEKLIK = 700;
 
   function temaUygula(doc, hostContext) {
     if (!doc || !doc.documentElement || !hostContext || typeof hostContext !== "object") return;
@@ -205,6 +207,19 @@
       win.addEventListener("message", mesajIsle);
     }
 
+    let boyutGozcusu = null;
+    let sonBoyut = "";
+
+    // Host, yüksekliği sabit olmayan iframe'i yalnızca bu bildirime göre boyutlandırır.
+    function boyutBildir() {
+      const height = Math.min(EN_FAZLA_YUKSEKLIK, Math.ceil(doc.body.getBoundingClientRect().height));
+      const width = win.innerWidth;
+      const boyut = `${width}x${height}`;
+      if (boyut === sonBoyut) return;
+      sonBoyut = boyut;
+      bildirimGonder("ui/notifications/size-changed", { width, height });
+    }
+
     async function baslat() {
       if (baslatildi) return hazirSoz;
       baslatildi = true;
@@ -218,6 +233,10 @@
           temaUygula(doc, sonuc.hostContext);
         }
         bildirimGonder("ui/notifications/initialized", {});
+        if (typeof win.ResizeObserver === "function" && doc && doc.body) {
+          boyutGozcusu = new win.ResizeObserver(boyutBildir);
+          boyutGozcusu.observe(doc.body);
+        }
         hazirCoz(sonuc || {});
         return sonuc || {};
       } catch (err) {
@@ -239,6 +258,7 @@
     }
 
     function kapat() {
+      if (boyutGozcusu) boyutGozcusu.disconnect();
       if (typeof win.removeEventListener === "function") {
         win.removeEventListener("message", mesajIsle);
       }

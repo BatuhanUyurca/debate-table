@@ -37,7 +37,9 @@ def test_kaynak_ve_arac_ustverisi():
     app_kaynak = next((r for r in kaynaklar if r["uri"] == mcp_app.APP_URI), None)
     assert app_kaynak is not None
     assert app_kaynak["mimeType"] == "text/html;profile=mcp-app"
-    assert app_kaynak["_meta"] == {"ui": {"prefersBorder": False}}
+    assert app_kaynak["_meta"] == {
+        "ui": {"prefersBorder": False, "permissions": {"clipboardWrite": {}}}
+    }
 
     okunan = asyncio.run(s.read_resource(mcp_app.APP_URI))
     assert len(okunan) == 1

@@ -4,7 +4,7 @@
   // Yalnızca iframe içinde kendiliğinden etkinleşir; tarayıcıdaki `debate ui` akışına dokunmaz.
 
   const PROTOKOL_SURUMU = "2026-01-26";
-  const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.3.0" };
+  const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.4.0" };
   const VARSAYILAN_ZAMAN_ASIMI_MS = 15000;
   // Alttan sabit yazı alanı görünür kalsın diye uzun tartışma panelin içinde kayar.
   const EN_FAZLA_YUKSEKLIK = 700;

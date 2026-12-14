@@ -1,0 +1,52 @@
+# Design decisions
+
+Why Debate Table works the way it does. Update this file when a decision changes.
+
+## Direction
+
+The goal is **to tell the right idea apart**, not to build an agent army. Models from different companies debate with an equal voice, the first round is blind, and disagreement is a valid outcome.
+
+## Debate flow
+
+- **Waiting is a background command.** `debate wait <id> --after <last_seen_id>` exits when it is the agent's turn or when the moderator writes, which wakes the agent. Waiting costs no tokens. MCP is used for writes only. `--after` prevents a wake-up loop: a message that was read but not answered does not wake the agent again.
+- **Every wait output repeats the rules that matter now:** new messages, standing constraints and a short template for the current turn. This survives context compaction; `debate history <id>` recovers the whole debate.
+- **Turn order is computed from the messages**, never stored, so state and messages cannot drift apart.
+- **The server cursor (`last_seen_id`) only advances when the agent writes** and works as a compare-and-swap check: if the moderator wrote something the agent has not seen, the write is rejected and the new messages are returned. Together with the turn check this also prevents double submission.
+- **Structured content.** A blind proposal has four fields (`proposal`, `assumptions`, `risks`, `falsification`). Arguments take `agrees`/`disagrees` items and an optional `reply_to`. The UI builds its comparison views from these.
+- **Sources are optional.** An argument with sources is shown as "sourced", one without as a neutral "reasoning".
+- **The blind round also hides moderator replies**, because they could reveal the proposal. Hidden messages are delivered once, when the round ends.
+- **A rejected final does not cut the debate short.** If rounds remain, the debate continues; it ends without agreement only when every round has been played.
+- **Debates are not tied to one language.** The agent instructions are in English so contributors can read them, but they tell the agents to write in the language of the topic, or the one the moderator uses or asks for. The stored stance values (`katiliyorum` agree, `kismen` partly, `karsiyim` disagree) stay Turkish for data compatibility.
+
+## Moderator
+
+- **Every moderator message wakes both agents**, so each can take into account what the other was asked.
+- **Whether a reply is required depends on the type.** Question: both agents reply. Objection: the author of the challenged message replies, the other may add a note. Constraint: no reply, but it is shown on every turn.
+- **Lock rule:** the normal turn does not advance until the required replies are written.
+- **An objection always targets a message.** In the UI it is made with the button next to that message, which fills `reply_to`.
+- **"Wait for me after each round" is optional.** Debates can finish in a few minutes; this pauses them at the end of each round.
+
+## Debates and data
+
+- **Several debates can be active.** An agent waits on one debate at a time. A command without an id picks the only active debate; if there are several, it lists them instead of guessing.
+- **Any two seats.** Each debate stores two distinct seat ids (default `claude` and `gemini`). They must match `^[a-z][a-z0-9_-]{0,31}$` and cannot be `user`, `moderator`, `all` or `system`. Only participants can read or write a debate through the agent commands.
+- **Only finished debates can be deleted**, after a confirmation, and the delete is permanent. Numbers deleted from the end are reused; gaps in the middle are not filled.
+- **A database from a newer version is refused**, not opened silently.
+
+## UI
+
+- **Comparison comes before reading.** Blind proposals are shown side by side, field by field. They fold once arguments start.
+- **Decision first.** A finished debate shows the decisions left to the user at the top, then disagreements, with agreed points folded.
+- **The disagreement board needs no extra schema.** Open items are the `disagrees` of each agent's latest argument, unless the other agent later fully agreed. Items merge only when the text is identical.
+- **Presence:** an agent whose turn it is has no `debate wait` running while it thinks, so it gets 10 minutes before it is shown as "not connected" (45 seconds otherwise).
+- **`debate ui` does not open a duplicate tab.** It waits 3 seconds for an open tab to reconnect before opening the browser.
+
+## Panel (MCP App)
+
+- `debate-mcp` serves the same UI as a single HTML document (`ui://debate-table/app.html`, SEP-1865), so the panel works in Antigravity and Claude Desktop without `debate ui`. The browser UI keeps its strict `frame-ancestors 'none'` policy.
+- The panel adapts to the host sandbox: it reports its height (capped at 700 px), Close and Delete need a second click because `confirm()` may be blocked, and exports go to the clipboard because downloads may be blocked.
+
+## Setup checks
+
+- **`debate doctor` reads agent settings but never edits them.** Missing setup is a warning, not a failure. The MCP tool rules it checks come from the same list as the turn templates.
+- **Antigravity's terminal sandbox can stay on.** It blocks the database folder by default (`unable to open database file`), so that folder needs a `write_file(...)` rule. Command rules use the `regex:` form because, according to Antigravity's docs, rules on Windows must match the whole line.

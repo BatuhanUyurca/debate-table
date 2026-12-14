@@ -6,7 +6,7 @@ Claude and Gemini (Antigravity) each propose an answer to the same question with
 
 The goal is to tell the right idea apart, not to build an agent army: models from different companies get an equal voice, and "no agreement" is a valid outcome.
 
-Status: early development. Design decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Status: beta. Design decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## How it works
 

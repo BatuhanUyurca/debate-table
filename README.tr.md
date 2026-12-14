@@ -6,7 +6,7 @@ Claude ve Gemini (Antigravity) aynı konuya önce birbirinin önerisini görmede
 
 Amaç bir ajan ordusu kurmak değil, doğru fikri ayırt etmektir: farklı şirketlerin modelleri eşit söz hakkı alır ve "uzlaşılamadı" (`unresolved`) geçerli bir sonuçtur.
 
-Durum: erken geliştirme aşamasında. Tasarım kararları: [`docs/DECISIONS.md`](docs/DECISIONS.md) (İngilizce).
+Durum: beta. Tasarım kararları: [`docs/DECISIONS.md`](docs/DECISIONS.md) (İngilizce).
 
 ## Nasıl çalışır
 

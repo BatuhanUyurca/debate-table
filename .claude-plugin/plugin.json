@@ -1,6 +1,6 @@
 {
   "name": "debate-table",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Debate table where Claude and Gemini submit blind proposals and debate in turns, moderated by the user.",
   "author": {
     "name": "BatuhanUyurca"

@@ -1,6 +1,6 @@
 [project]
 name = "debate-table"
-version = "0.4.0"
+version = "0.5.0"
 description = "Blind-proposal debate table for Claude and Gemini, moderated by the user"
 readme = "README.md"
 license = "MIT"

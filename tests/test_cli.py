@@ -3,6 +3,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from masa import cli, db
 
 ONERI = {"proposal": "p", "assumptions": "a", "risks": "r", "falsification": "f"}
@@ -412,7 +414,18 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
     # Claude Code: eklenti yok + bozuk JSON
     eklenti_yolu = ev / ".claude" / "plugins" / "installed_plugins.json"
     yaz(eklenti_yolu, {"plugins": {"baska@local": []}})
-    assert "[WARN] Claude Code: debate-table plugin not installed" in doktor()
+    claude_cikti = doktor()
+    assert "[WARN] Claude Code: debate-table plugin not installed" in claude_cikti
+    assert "claude plugin marketplace add BatuhanUyurca/debate-table" in claude_cikti
+    assert "claude plugin install debate-table@debate-table" in claude_cikti
+
+    # Eklenti kurulu ama debate-mcp PATH'te değil: uyarı, kritik hata değil
+    yaz(eklenti_yolu, {"plugins": {"debate-table@debate-table": []}})
+    with monkeypatch.context() as m:
+        m.setattr(cli.shutil, "which", lambda ad: None)
+        assert "[WARN] Claude Code MCP: debate-mcp is not on PATH" in doktor()
+        m.setattr(cli.shutil, "which", lambda ad: f"/bin/{ad}")
+        assert "Claude Code MCP" not in doktor()
 
     yaz(eklenti_yolu, "[]")
     assert "[WARN] Claude Code: cannot read" in doktor()
@@ -497,3 +510,15 @@ def test_cli_doctor_salt_okunur_db_sema_surumunu_dogru_raporlar(tmp_path, monkey
     assert "[FAIL] Database:" in out
     assert f"[OK] SQLite schema: user_version={db.SEMA_SURUMU} (current)" in out
     assert "cannot read user_version" not in out
+
+
+def test_cli_help_tum_alt_komutlari_aciklar(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    for komut in ("pause", "resume", "close"):
+        assert f"  {komut} " in out or f"{komut}  " in out
+    assert "Pause an active debate" in out
+    assert "Resume a paused debate" in out
+    assert "Close an active debate without agreement" in out

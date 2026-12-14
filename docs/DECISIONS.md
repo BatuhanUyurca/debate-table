@@ -45,8 +45,9 @@ The goal is **to tell the right idea apart**, not to build an agent army. Models
 
 - `debate-mcp` serves the same UI as a single HTML document (`ui://debate-table/app.html`, SEP-1865), so the panel works in Antigravity and Claude Desktop without `debate ui`. The browser UI keeps its strict `frame-ancestors 'none'` policy.
 - The panel adapts to the host sandbox: it reports its height (capped at 700 px), Close and Delete need a second click because `confirm()` may be blocked, and exports go to the clipboard because downloads may be blocked.
+- **Moderator panel tools rely on host visibility enforcement.** The `app_*` CRUD and export tools are registered on `debate-mcp` with `_meta.ui.visibility = ["app"]` (SEP-1865) so they stay hidden from the model. Hosts that ignore `visibility` hints would expose moderator actions and full views (including blind proposals) to agents.
 
 ## Setup checks
 
-- **`debate doctor` reads agent settings but never edits them.** Missing setup is a warning, not a failure. The MCP tool rules it checks come from the same list as the turn templates.
+- **`debate doctor` reads agent settings but never edits them.** Missing setup is a warning, not a failure. This includes `debate-mcp` missing from `PATH`, because Claude's `PATH` can differ from the terminal's. The MCP tool rules it checks come from the same list as the turn templates.
 - **Antigravity's terminal sandbox can stay on.** It blocks the database folder by default (`unable to open database file`), so that folder needs a `write_file(...)` rule. Command rules use the `regex:` form because, according to Antigravity's docs, rules on Windows must match the whole line.

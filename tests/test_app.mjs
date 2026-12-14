@@ -900,9 +900,9 @@ function sahteHostOrtam() {
       dinleyiciler.set(type, arr.filter((f) => f !== fn));
     },
   };
-  function hosttanGonder(data) {
+  function hosttanGonder(data, source = win.parent) {
     for (const fn of dinleyiciler.get("message") || []) {
-      fn({ data });
+      fn({ data, source });
     }
   }
   return { win, doc, gidenler, cssDegiskenler, hosttanGonder };
@@ -956,7 +956,7 @@ test("mcp_bridge.js SEP-1865 el sikisma, ping, host-context-changed ve tool-resu
     assert.equal(gidenler[0].jsonrpc, "2.0");
     assert.equal(gidenler[0].method, "ui/initialize");
     assert.equal(gidenler[0].params.protocolVersion, "2026-01-26");
-    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "0.5.0" });
+    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "0.5.1" });
 
     // Host initialize yaniti + hostContext doner
     hosttanGonder({
@@ -1234,13 +1234,28 @@ test("mcp_bridge.js ev.source dogrulamasi, bilinmeyen istek -32601 ve zaman asim
     const ilkBaslat = kopru.baslat();
     assert.equal(gidenler.length, 1);
     const ilkId = gidenler[0].id;
-    // Yabanci kaynakli yanit ve bildirim yoksayilmali
+    // Yabanci, null veya eksik kaynakli yanit ve bildirim yoksayilmali
     kopru.mesajIsle({
       source: baskaPencere,
       data: { jsonrpc: "2.0", id: ilkId, result: { hostContext: { theme: "dark" } } },
     });
     kopru.mesajIsle({
+      source: null,
+      data: { jsonrpc: "2.0", id: ilkId, result: { hostContext: { theme: "dark" } } },
+    });
+    kopru.mesajIsle({
+      data: { jsonrpc: "2.0", id: ilkId, result: { hostContext: { theme: "dark" } } },
+    });
+    kopru.mesajIsle({
       source: baskaPencere,
+      data: {
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: { theme: "dark", styles: { variables: { "--color-background-primary": "#000" } } },
+      },
+    });
+    kopru.mesajIsle({
+      source: null,
       data: {
         jsonrpc: "2.0",
         method: "ui/notifications/host-context-changed",

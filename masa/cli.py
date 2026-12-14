@@ -182,9 +182,14 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
             kurulu = _alt_nesne(_json_oku(eklentiler), "plugins")
             if any(ad.startswith("debate-table@") for ad in kurulu):
                 ekle("OK", "Claude Code", "debate-table plugin installed")
+                # Eklenti komutu çıplak adla çağırır; Claude'un PATH'i bu terminalden farklı olabilir, o yüzden yalnızca uyarı.
+                if not shutil.which("debate-mcp"):
+                    ekle("WARN", "Claude Code MCP", "debate-mcp is not on PATH, so the plugin cannot start it\n"
+                         "       Fix: uv tool update-shell, then restart your terminal and Claude Code")
             else:
                 ekle("WARN", "Claude Code", "debate-table plugin not installed\n"
-                     "       Fix: claude plugin install debate-table@debate-table-local")
+                     "       Fix: claude plugin marketplace add BatuhanUyurca/debate-table\n"
+                     "            claude plugin install debate-table@debate-table")
         except (OSError, ValueError) as e:
             ekle("WARN", "Claude Code", f"cannot read {eklentiler}: {e}")
 
@@ -381,16 +386,16 @@ def main(argv: list[str] | None = None) -> int:
     b = alt.add_parser("wait", help="Wait until it is your turn or the moderator writes (run in the background)")
     b.add_argument("id", type=int, nargs="?")
     b.add_argument("--after", type=int, help="next_after from the last debate wait output")
-    b.add_argument("--identity")
+    b.add_argument("--identity", help="Participant seat ID (overrides DEBATE_IDENTITY)")
     b.add_argument("--max-wait", type=float, default=1800, help="Seconds; then exits with state=timeout")
 
     g = alt.add_parser("history", help="The whole debate (read-only)")
     g.add_argument("id", type=int, nargs="?")
-    g.add_argument("--identity")
+    g.add_argument("--identity", help="Participant seat ID (overrides DEBATE_IDENTITY)")
 
     a = alt.add_parser("open", help="Open a new debate")
     a.add_argument("topic")
-    a.add_argument("--rounds", type=int, default=db.VARSAYILAN_TUR)
+    a.add_argument("--rounds", type=int, default=db.VARSAYILAN_TUR, help="Maximum number of rounds, 2-10 (default: 4)")
     a.add_argument("--step", action="store_true", help="Pause after every round")
     a.add_argument(
         "--seats",
@@ -416,10 +421,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("id", type=int, nargs="?")
     r.add_argument("kind", choices=db.MODERATOR_TURLERI)
     r.add_argument("text")
-    r.add_argument("--reply-to", type=int)
+    r.add_argument("--reply-to", type=int, help="Message ID to object to (required for objection)")
 
-    for ad in ("pause", "resume", "close"):
-        alt.add_parser(ad).add_argument("id", type=int, nargs="?")
+    for ad, yardim in (
+        ("pause", "Pause an active debate"),
+        ("resume", "Resume a paused debate"),
+        ("close", "Close an active debate without agreement"),
+    ):
+        alt.add_parser(ad, help=yardim).add_argument("id", type=int, nargs="?")
     # Kalıcı silme: numara zorunlu, "tek aktif tartışma" tahmini yapılmaz.
     alt.add_parser("delete", help="Permanently delete a finished debate").add_argument("id", type=int)
     alt.add_parser("active", help="List the active debates")
@@ -435,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     alt.add_parser("doctor", help="Run environment and database diagnostics")
 
     u = alt.add_parser("ui", help="Open the moderator UI in the browser")
-    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--port", type=int, default=8765, help="Localhost port to bind (default: 8765)")
     u.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
 
     x = p.parse_args(argv)

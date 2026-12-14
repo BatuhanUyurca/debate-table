@@ -4,7 +4,7 @@
   // Yalnızca iframe içinde kendiliğinden etkinleşir; tarayıcıdaki `debate ui` akışına dokunmaz.
 
   const PROTOKOL_SURUMU = "2026-01-26";
-  const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.5.0" };
+  const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.5.1" };
   const VARSAYILAN_ZAMAN_ASIMI_MS = 15000;
   // Alttan sabit yazı alanı görünür kalsın diye uzun tartışma panelin içinde kayar.
   const EN_FAZLA_YUKSEKLIK = 700;
@@ -169,8 +169,8 @@
     }
 
     function mesajIsle(ev) {
-      if (ev && ev.source != null && ev.source !== win.parent) return;
-      const veri = ev && ev.data;
+      if (!ev || ev.source !== win.parent) return;
+      const veri = ev.data;
       if (!veri || typeof veri !== "object" || veri.jsonrpc !== "2.0") return;
 
       // JSON-RPC yanıtı (bekleyen isteği çöz/reddet)

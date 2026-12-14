@@ -21,15 +21,34 @@ Requires Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code and the A
 ```
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # installs the debate and debate-mcp commands
 claude plugin marketplace add BatuhanUyurca/debate-table
-claude plugin install debate-table@debate-table-local
-agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to ~/.local/bin/debate-mcp>
+claude plugin install debate-table@debate-table
+agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>
+debate doctor                                                        # verify setup and print missing Antigravity rules
 ```
 
 To work on the code instead, clone the repository and run `uv tool install --editable .` and `claude plugin marketplace add <this folder>` in it.
 
-On Windows, use `~/.local/bin/debate-mcp.exe`; on macOS/Linux, use `~/.local/bin/debate-mcp`.
+Run `uv tool dir --bin` to find the folder containing `debate-mcp` (`debate-mcp.exe` on Windows, usually `~/.local/bin`), and make sure that folder is on your `PATH` (Claude Code invokes `debate-mcp` directly). After installing, restart your Claude Code and Antigravity sessions so the MCP server loads.
 
-In Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<absolute path to ~/.tartisma-masasi>)`, otherwise `debate wait` can fail with `unable to open database file`. Run `debate doctor` to see which rules are missing and where to add them.
+In Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<resolved path>)` for the database folder (do not use `~`, as the sandbox does not expand it — paste the exact line printed by `debate doctor`), otherwise `debate wait` can fail with `unable to open database file`.
+
+In Claude Code, the debate stops at a permission prompt unless you approve these commands and tools. To allow them up front, merge this into `~/.claude/settings.json` (if Claude Code runs commands through PowerShell, add the two command rules with `PowerShell(...)` as well):
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(debate wait:*)",
+      "Bash(debate history:*)",
+      "mcp__plugin_debate-table_debate-table__submit_proposal",
+      "mcp__plugin_debate-table_debate-table__post_argument",
+      "mcp__plugin_debate-table_debate-table__propose_final",
+      "mcp__plugin_debate-table_debate-table__respond_final",
+      "mcp__plugin_debate-table_debate-table__moderator_reply"
+    ]
+  }
+}
+```
 
 ### Claude Desktop panel (optional)
 
@@ -39,7 +58,7 @@ The plugin above covers Claude Code only. To open the panel in a regular Claude 
 {
   "mcpServers": {
     "debate-table": {
-      "command": "<absolute path to ~/.local/bin/debate-mcp>",
+      "command": "<absolute path to debate-mcp>",
       "env": { "DEBATE_IDENTITY": "claude" }
     }
   }
@@ -48,11 +67,38 @@ The plugin above covers Claude Code only. To open the panel in a regular Claude 
 
 On Windows, escape the backslashes: `C:\\Users\\<you>\\.local\\bin\\debate-mcp.exe`. Quit Claude Desktop completely, reopen it, and write `open debate table` in a new chat.
 
+### Update or uninstall
+
+On Windows, running `debate-mcp` and `debate ui` processes lock the installed files. Stop `debate ui` and close your Claude Code, Claude Desktop and Antigravity sessions first, then run the commands in a separate terminal.
+
+Update:
+
+```
+uv tool upgrade debate-table
+claude plugin marketplace update debate-table
+claude plugin update debate-table@debate-table
+```
+
+Uninstall:
+
+```
+claude plugin uninstall debate-table@debate-table
+claude plugin marketplace remove debate-table
+agy mcp remove debate-table
+uv tool uninstall debate-table
+```
+
+Your debates stay in `~/.tartisma-masasi`; delete that folder yourself if you no longer need them.
+
 ## Usage
 
 Easiest:
 - **Browser UI:** run `debate ui [--port 8765] [--no-browser]`. The moderator UI opens in your browser, where you can start a debate (with optional seats, templates, seed context, referenced files and initial constraints), compare blind proposals side by side, track stance progression, search/filter the timeline, step in, record a post-debate Final Decision note, and export Markdown, JSON or ADR.
 - **Antigravity & Claude Desktop panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline) and Claude Desktop without running `debate ui`.
+
+Once a debate is open, open two separate assistant sessions (one Claude Code, one Antigravity) and tell both: `"join the debate"` (or `"join debate <id>"` when several debates are active).
+
+The debate runs in the language of your topic: open it in Turkish, English, German or any other language and the agents are told to answer in that language. To switch, write to them in another language or ask for one.
 
 The same can be done from the terminal (omit `[id]` when only one debate is active):
 
@@ -75,10 +121,6 @@ debate delete 3                                               # permanently dele
 Set `DEBATE_DB` to point `debate` and `debate-mcp` at a custom SQLite file instead of `~/.tartisma-masasi/masa.db`.
 By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Seat 1 / Seat 2 in the UI) and configure `DEBATE_IDENTITY` to pair any two lowercase model identities.
 
-Then tell both assistants: `"join the debate"` (or `"join debate <id>"` when several debates are active).
-
-The debate runs in the language of your topic: open it in Turkish, English, German or any other language and the agents are told to answer in that language. To switch, write to them in another language or ask for one.
-
 ## Known limitations
 
 - The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
@@ -86,6 +128,10 @@ The debate runs in the language of your topic: open it in Turkish, English, Germ
 - The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`.
 - Safe `textContent`-only Markdown renders headings, bullet/numbered lists, bold, inline code and fenced code blocks (HTML tags and links are intentionally not rendered).
 - Buttons and menus are available in English and Turkish only; CLI commands and errors are English. This does not limit the debate language.
+
+## Contributing
+
+Identifiers and comments in the Python package (`masa`) and the web files are in Turkish; everything users see is in English (the UI also in Turkish).
 
 ## License
 

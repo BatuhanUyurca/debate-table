@@ -67,6 +67,8 @@ Yukarıdaki eklenti yalnızca Claude Code içindir. Paneli normal bir Claude Des
 
 Windows'ta ters eğik çizgileri kaçırın: `C:\\Users\\<kullanıcı>\\.local\\bin\\debate-mcp.exe`. Claude Desktop'ı tamamen kapatıp yeniden açın ve yeni bir sohbette `open debate table` yazın.
 
+Panel yalnızca bu kayıtla, Claude Desktop sohbetlerinde ve Code sekmesinde görünür. Eklentinin sunucusu tek başına aynı veriyi döndürür ama panel göstermez; bu kayıt olmadan Claude Code'da `debate ui` kullanın.
+
 ### Güncelleme ve kaldırma
 
 Windows'ta çalışan `debate-mcp` ve `debate ui` süreçleri kurulu dosyaları kilitler. Önce `debate ui`'ı durdurun, Claude Code, Claude Desktop ve Antigravity oturumlarını kapatın; sonra komutları ayrı bir terminalde çalıştırın.

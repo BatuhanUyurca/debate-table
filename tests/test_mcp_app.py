@@ -83,6 +83,9 @@ def test_open_debate_table_bos_ve_dolu_db():
     assert veri["selected_id"] is None
     assert veri["debate"] is None
     assert "0 debates" in metin
+    # Panel çizmeyen host'ta model "açtım" demesin: not hem metinde hem structured_content'te
+    assert "debate ui" in metin and "debate ui" in veri["note"]
+    assert "Opened" not in metin
 
     # Dolu veritabanında boş argüman -> en yeni tartışmayı seçer
     d1 = db.tartisma_ac("İlk konu")

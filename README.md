@@ -67,6 +67,8 @@ The plugin above covers Claude Code only. To open the panel in a regular Claude 
 
 On Windows, escape the backslashes: `C:\\Users\\<you>\\.local\\bin\\debate-mcp.exe`. Quit Claude Desktop completely, reopen it, and write `open debate table` in a new chat.
 
+The panel appears only through this entry, in Claude Desktop chats and in its Code tab. The plugin's server alone returns the same data but no panel, so in Claude Code without this entry use `debate ui`.
+
 ### Update or uninstall
 
 On Windows, running `debate-mcp` and `debate ui` processes lock the installed files. Stop `debate ui` and close your Claude Code, Claude Desktop and Antigravity sessions first, then run the commands in a separate terminal.

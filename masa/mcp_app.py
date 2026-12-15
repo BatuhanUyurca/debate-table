@@ -106,6 +106,14 @@ def _app_calistir(is_: Callable[[], dict[str, Any]]) -> CallToolResult:
         return _app_sonuc({"ok": False, "error": str(e)})
 
 
+# Claude Code gibi panel çizmeyen host'larda model "açtım" demesin; kullanıcıyı `debate ui`'ye yönlendirsin.
+PANEL_NOTU = (
+    "The interactive panel appears only in hosts that render MCP Apps (for example a Claude Desktop chat "
+    "or Antigravity); it does not appear in Claude Code. Do not tell the user it opened unless they see it; "
+    "otherwise suggest running `debate ui` in a terminal."
+)
+
+
 def open_debate_table(debate_id: int | None = None) -> CallToolResult:
     """Open the interactive Debate Table panel (Antigravity side pane / global view & Claude Desktop)."""
     tartismalar: list[dict[str, Any]] = []
@@ -124,8 +132,8 @@ def open_debate_table(debate_id: int | None = None) -> CallToolResult:
 
         if tartisma is not None:
             ozet = (
-                f"Opened Debate Table ({len(tartismalar)} debates). "
-                f"Selected #{secili_id}: {tartisma['topic']} [{tartisma['status']}]."
+                f"Debate Table: {len(tartismalar)} debates. "
+                f"Selected #{secili_id}: {tartisma['topic']} [{tartisma['status']}]. {PANEL_NOTU}"
             )
             # Kör turda karşı öneri/moderatör yanıtı modelin görebileceği structured_content'e sızmasın.
             # Panel tam görünümü app-only `app_get_debate` ile çeker.
@@ -137,7 +145,7 @@ def open_debate_table(debate_id: int | None = None) -> CallToolResult:
                     ],
                 }
         else:
-            ozet = "Opened Debate Table (0 debates). Start a new debate from the panel."
+            ozet = f"Debate Table: 0 debates. {PANEL_NOTU}"
 
         return _app_sonuc(
             {
@@ -146,6 +154,7 @@ def open_debate_table(debate_id: int | None = None) -> CallToolResult:
                 "templates": sablonlar,
                 "selected_id": secili_id,
                 "debate": tartisma,
+                "note": PANEL_NOTU,
             },
             ozet=ozet,
         )

@@ -956,7 +956,7 @@ test("mcp_bridge.js SEP-1865 el sikisma, ping, host-context-changed ve tool-resu
     assert.equal(gidenler[0].jsonrpc, "2.0");
     assert.equal(gidenler[0].method, "ui/initialize");
     assert.equal(gidenler[0].params.protocolVersion, "2026-01-26");
-    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "0.5.1" });
+    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "0.5.2" });
 
     // Host initialize yaniti + hostContext doner
     hosttanGonder({

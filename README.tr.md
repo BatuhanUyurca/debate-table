@@ -8,6 +8,14 @@ Amaç bir ajan ordusu kurmak değil, doğru fikri ayırt etmektir: farklı şirk
 
 Durum: beta. Tasarım kararları: [`docs/DECISIONS.md`](docs/DECISIONS.md) (İngilizce).
 
+![Tartışmanın sonu: önce size bırakılan kararlar, sonra öneri ve ödünleşimler](docs/images/final-summary.webp)
+
+*Claude ile Gemini arasında gerçek bir tartışma (İngilizce): "Küçük bir ekibin yeni web servisi SQLite ile mi, Postgres ile mi başlamalı?". Bitiş ekranı size bırakılan kararları en üste koyar.*
+
+![Gemini'nin itirazından sonra Claude tutumunu değiştiriyor; zaman çizelgesi bunu işaretliyor](docs/images/debate-timeline.webp)
+
+*Tartışma sırasında Gemini gecelik yedeğe itiraz ediyor ve Claude tutumunu değiştiriyor. Zaman çizelgesi bu değişimi işaretler.*
+
 ## Nasıl çalışır
 
 - Ajanlar arka plan komutuyla (`debate wait`) bekler; sıra kendilerine gelince ya da siz yazınca komut sonlanır. Beklerken token harcanmaz.

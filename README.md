@@ -8,6 +8,14 @@ The goal is to tell the right idea apart, not to build an agent army: models fro
 
 Status: beta. Design decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
+![End of a debate: the decisions left to you first, then the recommendation and its trade-offs](docs/images/final-summary.webp)
+
+*A real debate between Claude and Gemini on "Should a small team's new web service start on SQLite or Postgres?". The end screen puts the decisions left to you first.*
+
+![Claude changes its position after Gemini's objection; the timeline marks it](docs/images/debate-timeline.webp)
+
+*Mid-debate, Gemini objects to a nightly backup and Claude changes its position. The timeline marks the change.*
+
 ## How it works
 
 - Agents wait with a background command (`debate wait`) that exits when it is their turn or when you write. Waiting costs no tokens.

@@ -23,6 +23,7 @@ import shutil
 import sqlite3
 import sys
 import time
+import tomllib
 from typing import Any
 
 from . import db, export
@@ -117,6 +118,32 @@ def _json_oku(yol: Path) -> dict[str, Any]:
     return veri
 
 
+def _toml_oku(yol: Path) -> dict[str, Any]:
+    """Okunamayan ya da geçersiz TOML ayar dosyası ValueError/OSError verir."""
+    veri = tomllib.loads(yol.read_text(encoding="utf-8-sig"))
+    if not isinstance(veri, dict):
+        raise ValueError("expected a TOML table")
+    return veri
+
+
+def _ortam_acik(env: dict[str, Any], anahtar: str) -> bool:
+    """Ortam değişkeni değerinin açık (1/true/yes) olup olmadığını kontrol eder."""
+    deger = env.get(anahtar)
+    if isinstance(deger, bool):
+        return deger
+    if isinstance(deger, int):
+        return deger == 1
+    return isinstance(deger, str) and deger.strip().lower() in ("1", "true", "yes")
+
+
+def _arac_listesi_sinirli(araclar: Any) -> bool:
+    """Copilot CLI `tools` alanının joker (`*`) içermeyen bir izin listesi olup olmadığını döner."""
+    if not isinstance(araclar, list) or not araclar:
+        return False
+    elemanlar = [x.strip() for x in araclar if isinstance(x, str) and x.strip()]
+    return bool(elemanlar) and "*" not in elemanlar
+
+
 def _alt_nesne(veri: Any, *anahtarlar: str) -> dict[str, Any]:
     for a in anahtarlar:
         veri = veri.get(a) if isinstance(veri, dict) else None
@@ -171,29 +198,8 @@ def _mcp_izni_var(izinler: list[str], arac: str) -> bool:
     return any(k in izinler for k in ("mcp(*)", "mcp(debate-table/*)", f"mcp(debate-table/{arac})"))
 
 
-def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
-    """Ajanların kurulumunu denetler. Yalnızca okur, hiçbir ayarı değiştirmez."""
-    # Claude Code eklentisi
-    eklentiler = ev / ".claude" / "plugins" / "installed_plugins.json"
-    if not eklentiler.exists():
-        ekle("INFO", "Claude Code", "no plugins found (skipped)")
-    else:
-        try:
-            kurulu = _alt_nesne(_json_oku(eklentiler), "plugins")
-            if any(ad.startswith("debate-table@") for ad in kurulu):
-                ekle("OK", "Claude Code", "debate-table plugin installed")
-                # Eklenti komutu çıplak adla çağırır; Claude'un PATH'i bu terminalden farklı olabilir, o yüzden yalnızca uyarı.
-                if not shutil.which("debate-mcp"):
-                    ekle("WARN", "Claude Code MCP", "debate-mcp is not on PATH, so the plugin cannot start it\n"
-                         "       Fix: uv tool update-shell, then restart your terminal and Claude Code")
-            else:
-                ekle("WARN", "Claude Code", "debate-table plugin not installed\n"
-                     "       Fix: claude plugin marketplace add BatuhanUyurca/debate-table\n"
-                     "            claude plugin install debate-table@debate-table")
-        except (OSError, ValueError) as e:
-            ekle("WARN", "Claude Code", f"cannot read {eklentiler}: {e}")
-
-    # Antigravity: MCP kaydı
+def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+    """Antigravity MCP kaydı, komut izinleri ve terminal sandbox ayarlarını denetler."""
     gemini = ev / ".gemini"
     mcp_yolu = gemini / "config" / "mcp_config.json"
     ayarlar = [
@@ -245,6 +251,151 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
                  f"       Fix: add to {anahtar} in {yol}:" + "".join(f"\n         {x}" for x in eksik))
         else:
             ekle("OK", f"{ad} permissions", "debate commands and MCP tools allowed")
+
+
+def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+    """GitHub Copilot CLI MCP yapılandırmasını (~/.copilot/mcp-config.json) denetler."""
+    copilot_yolu = ev / ".copilot" / "mcp-config.json"
+    if not copilot_yolu.exists():
+        ekle("INFO", "Copilot CLI", "not found (skipped)")
+        return
+    try:
+        veri = _json_oku(copilot_yolu)
+    except (OSError, ValueError) as e:
+        ekle("WARN", "Copilot CLI MCP", f"cannot read {copilot_yolu}: {e}")
+        return
+
+    kayit = _alt_nesne(veri, "mcpServers", "debate-table")
+    if not kayit:
+        ekle("INFO", "Copilot CLI", "debate-table not configured (skipped)")
+        return
+
+    env = _alt_nesne(kayit, "env")
+    try:
+        if kayit.get("disabled"):
+            ekle("WARN", "Copilot CLI MCP", f"debate-table is disabled\n       Fix: enable it in {copilot_yolu}")
+        elif not shutil.which(str(kayit.get("command") or "")):
+            ekle("WARN", "Copilot CLI MCP", f"command not found: {kayit.get('command')}\n       Fix: check command in {copilot_yolu}")
+        else:
+            kimlik = db.kimlik_dogrula(str(env.get("DEBATE_IDENTITY") or ""))
+            ekle("OK", "Copilot CLI MCP", f"debate-table configured as {kimlik}")
+    except db.MasaHatasi as e:
+        ekle("WARN", "Copilot CLI MCP", f"DEBATE_IDENTITY: {e}\n       Fix: set it in {copilot_yolu}")
+
+    app_kapali = _ortam_acik(env, "DEBATE_DISABLE_APP")
+    sinirli_arac = _arac_listesi_sinirli(kayit.get("tools"))
+    if not app_kapali and not sinirli_arac:
+        ekle(
+            "WARN",
+            "Copilot CLI tools",
+            "neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set; Copilot CLI will expose app_* tools\n"
+            f'       Fix: set env.DEBATE_DISABLE_APP="1" or restrict tools in {copilot_yolu}',
+        )
+    else:
+        neden = "DEBATE_DISABLE_APP=1" if app_kapali else "tools allowlist"
+        ekle("OK", "Copilot CLI tools", f"app_* tools hidden ({neden})")
+
+    ekle(
+        "INFO",
+        "Copilot CLI flags",
+        "pass --allow-all-mcp-server-instructions (MCP instructions are off by default) "
+        "and allow shell(debate:*) (shell(debate wait:*) does not match)",
+    )
+
+
+def _codex_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+    """OpenAI Codex CLI MCP yapılandırmasını (~/.codex/config.toml) denetler."""
+    codex_yolu = ev / ".codex" / "config.toml"
+    if not codex_yolu.exists():
+        ekle("INFO", "Codex CLI", "not found (skipped)")
+        return
+    try:
+        veri = _toml_oku(codex_yolu)
+    except (OSError, ValueError) as e:
+        ekle("WARN", "Codex CLI MCP", f"cannot read {codex_yolu}: {e}")
+        return
+
+    kayit = _alt_nesne(veri, "mcp_servers", "debate-table")
+    if not kayit:
+        ekle("INFO", "Codex CLI", "debate-table not configured (skipped)")
+        return
+
+    env = _alt_nesne(kayit, "env")
+    try:
+        if kayit.get("enabled") is False or kayit.get("disabled") is True:
+            ekle("WARN", "Codex CLI MCP", f"debate-table is disabled\n       Fix: enable it in {codex_yolu}")
+        elif not shutil.which(str(kayit.get("command") or "")):
+            ekle("WARN", "Codex CLI MCP", f"command not found: {kayit.get('command')}\n       Fix: check command in {codex_yolu}")
+        else:
+            kimlik = db.kimlik_dogrula(str(env.get("DEBATE_IDENTITY") or ""))
+            ekle("OK", "Codex CLI MCP", f"debate-table configured as {kimlik}")
+    except db.MasaHatasi as e:
+        ekle("WARN", "Codex CLI MCP", f"DEBATE_IDENTITY: {e}\n       Fix: set it in {codex_yolu}")
+
+    if _ortam_acik(env, "DEBATE_MCP_WAIT"):
+        ekle("OK", "Codex CLI wait", "DEBATE_MCP_WAIT=1 enabled")
+    else:
+        ekle(
+            "WARN",
+            "Codex CLI wait",
+            "DEBATE_MCP_WAIT=1 is not set (Codex CLI blocks shell debate commands in sandbox)\n"
+            f'       Fix: set DEBATE_MCP_WAIT = "1" under [mcp_servers.debate-table.env] in {codex_yolu}',
+        )
+
+    zaman_asimi = kayit.get("tool_timeout_sec")
+    if isinstance(zaman_asimi, (int, float)) and not isinstance(zaman_asimi, bool) and zaman_asimi >= 600:
+        ekle("OK", "Codex CLI timeout", f"tool_timeout_sec={zaman_asimi}")
+    elif zaman_asimi is None:
+        ekle(
+            "WARN",
+            "Codex CLI timeout",
+            "tool_timeout_sec is not set (requires >= 600 for wait_for_turn)\n"
+            f"       Fix: set tool_timeout_sec = 600 under [mcp_servers.debate-table] in {codex_yolu}",
+        )
+    else:
+        ekle(
+            "WARN",
+            "Codex CLI timeout",
+            f"tool_timeout_sec={zaman_asimi!r} is below 600 (wait_for_turn may time out)\n"
+            f"       Fix: set tool_timeout_sec = 600 under [mcp_servers.debate-table] in {codex_yolu}",
+        )
+
+    if _ortam_acik(env, "DEBATE_DISABLE_APP"):
+        ekle("INFO", "Codex CLI app", "DEBATE_DISABLE_APP=1 is set (open_debate_table hidden)")
+    else:
+        ekle(
+            "INFO",
+            "Codex CLI app",
+            "DEBATE_DISABLE_APP=1 is optional in Codex CLI "
+            "(SEP-1865 hides app_* tools, though open_debate_table stays visible unless disabled)",
+        )
+
+
+def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+    """Ajanların kurulumunu denetler. Yalnızca okur, hiçbir ayarı değiştirmez."""
+    # Claude Code eklentisi
+    eklentiler = ev / ".claude" / "plugins" / "installed_plugins.json"
+    if not eklentiler.exists():
+        ekle("INFO", "Claude Code", "no plugins found (skipped)")
+    else:
+        try:
+            kurulu = _alt_nesne(_json_oku(eklentiler), "plugins")
+            if any(ad.startswith("debate-table@") for ad in kurulu):
+                ekle("OK", "Claude Code", "debate-table plugin installed")
+                # Eklenti komutu çıplak adla çağırır; Claude'un PATH'i bu terminalden farklı olabilir, o yüzden yalnızca uyarı.
+                if not shutil.which("debate-mcp"):
+                    ekle("WARN", "Claude Code MCP", "debate-mcp is not on PATH, so the plugin cannot start it\n"
+                         "       Fix: uv tool update-shell, then restart your terminal and Claude Code")
+            else:
+                ekle("WARN", "Claude Code", "debate-table plugin not installed\n"
+                     "       Fix: claude plugin marketplace add BatuhanUyurca/debate-table\n"
+                     "            claude plugin install debate-table@debate-table")
+        except (OSError, ValueError) as e:
+            ekle("WARN", "Claude Code", f"cannot read {eklentiler}: {e}")
+
+    _antigravity_denetle(ekle, ev)
+    _copilot_denetle(ekle, ev)
+    _codex_denetle(ekle, ev)
 
 
 def doktor() -> tuple[bool, str]:

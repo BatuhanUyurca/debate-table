@@ -522,3 +522,195 @@ def test_cli_help_tum_alt_komutlari_aciklar(capsys):
     assert "Pause an active debate" in out
     assert "Resume a paused debate" in out
     assert "Close an active debate without agreement" in out
+
+
+def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    copilot_yolu = tmp_path / "ev" / ".copilot" / "mcp-config.json"
+
+    def yaz(veri):
+        copilot_yolu.parent.mkdir(parents=True, exist_ok=True)
+        copilot_yolu.write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8")
+
+    def doktor():
+        assert cli.main(["doctor"]) == 0
+        return capsys.readouterr().out
+
+    # Dosya yok -> atlanır, hata vermez
+    cikti = doktor()
+    assert "[INFO] Copilot CLI: not found (skipped)" in cikti
+
+    # Başka sunucu var, debate-table yok -> atlanır
+    yaz({"mcpServers": {"other": {"command": sys.executable}}})
+    assert "[INFO] Copilot CLI: debate-table not configured (skipped)" in doktor()
+
+    # Bozuk JSON -> uyarı, doctor düşmez
+    yaz("{bozuk")
+    assert "[WARN] Copilot CLI MCP: cannot read" in doktor()
+    yaz("[]")
+    assert "[WARN] Copilot CLI MCP: cannot read" in doktor()
+
+    # DEBATE_DISABLE_APP=1 yok ve tools joker ("*") -> uyarı + bayrak hatırlatması
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "env": {"DEBATE_IDENTITY": "copilot"},
+                "tools": ["*"],
+            }
+        }
+    })
+    cikti = doktor()
+    assert "[OK] Copilot CLI MCP: debate-table configured as copilot" in cikti
+    assert "[WARN] Copilot CLI tools: neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set" in cikti
+    assert "--allow-all-mcp-server-instructions" in cikti
+    assert "shell(debate:*)" in cikti
+    assert "shell(debate wait:*)" in cikti
+
+    # tools yok ve DEBATE_DISABLE_APP yok -> yine uyarı
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "env": {"DEBATE_IDENTITY": "copilot"},
+            }
+        }
+    })
+    assert "[WARN] Copilot CLI tools: neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set" in doktor()
+
+    # DEBATE_DISABLE_APP=1 var -> OK
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1"},
+            }
+        }
+    })
+    cikti = doktor()
+    assert "[OK] Copilot CLI tools: app_* tools hidden (DEBATE_DISABLE_APP=1)" in cikti
+    assert "[INFO] Copilot CLI flags:" in cikti
+
+    # tools allowlist var (DEBATE_DISABLE_APP olmadan) -> OK
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "env": {"DEBATE_IDENTITY": "copilot"},
+                "tools": ["submit_proposal", "post_argument"],
+            }
+        }
+    })
+    assert "[OK] Copilot CLI tools: app_* tools hidden (tools allowlist)" in doktor()
+
+    # disabled, olmayan komut, geçersiz kimlik
+    yaz({"mcpServers": {"debate-table": {"disabled": True, "command": sys.executable}}})
+    assert "[WARN] Copilot CLI MCP: debate-table is disabled" in doktor()
+
+    yaz({"mcpServers": {"debate-table": {"command": "kesinlikle-olmayan-komut-xyz"}}})
+    assert "[WARN] Copilot CLI MCP: command not found:" in doktor()
+
+    yaz({"mcpServers": {"debate-table": {"command": sys.executable, "env": {"DEBATE_IDENTITY": "user"}}}})
+    assert "[WARN] Copilot CLI MCP: DEBATE_IDENTITY:" in doktor()
+
+
+def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    codex_yolu = tmp_path / "ev" / ".codex" / "config.toml"
+    komut_toml = json.dumps(sys.executable)  # Windows ters eğik çizgilerini güvenli kaçırır
+
+    def yaz(metin: str):
+        codex_yolu.parent.mkdir(parents=True, exist_ok=True)
+        codex_yolu.write_text(metin, encoding="utf-8")
+
+    def doktor():
+        assert cli.main(["doctor"]) == 0
+        return capsys.readouterr().out
+
+    # Dosya yok -> atlanır
+    assert "[INFO] Codex CLI: not found (skipped)" in doktor()
+
+    # Başka sunucu var, debate-table yok -> atlanır
+    yaz('[mcp_servers.other]\ncommand = "echo"\n')
+    assert "[INFO] Codex CLI: debate-table not configured (skipped)" in doktor()
+
+    # Bozuk TOML -> uyarı, doctor düşmez
+    yaz("[mcp_servers.debate-table\ncommand = ")
+    assert "[WARN] Codex CLI MCP: cannot read" in doktor()
+
+    # Geçerli kurulum (DEBATE_DISABLE_APP isteğe bağlı notu)
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"tool_timeout_sec = 600\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "codex"\n'
+        f'DEBATE_MCP_WAIT = "1"\n'
+    )
+    cikti = doktor()
+    assert "[OK] Codex CLI MCP: debate-table configured as codex" in cikti
+    assert "[OK] Codex CLI wait: DEBATE_MCP_WAIT=1 enabled" in cikti
+    assert "[OK] Codex CLI timeout: tool_timeout_sec=600" in cikti
+    assert "[INFO] Codex CLI app: DEBATE_DISABLE_APP=1 is optional" in cikti
+    assert "open_debate_table" in cikti
+
+    # DEBATE_DISABLE_APP=1 açıkken bilgi notu güncellenir
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"tool_timeout_sec = 900\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "codex"\n'
+        f'DEBATE_MCP_WAIT = "1"\n'
+        f'DEBATE_DISABLE_APP = "1"\n'
+    )
+    cikti = doktor()
+    assert "[OK] Codex CLI timeout: tool_timeout_sec=900" in cikti
+    assert "[INFO] Codex CLI app: DEBATE_DISABLE_APP=1 is set" in cikti
+
+    # DEBATE_MCP_WAIT eksik ve tool_timeout_sec eksik
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "codex"\n'
+    )
+    cikti = doktor()
+    assert "[WARN] Codex CLI wait: DEBATE_MCP_WAIT=1 is not set" in cikti
+    assert "[WARN] Codex CLI timeout: tool_timeout_sec is not set" in cikti
+
+    # tool_timeout_sec < 600 veya bool
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"tool_timeout_sec = 180\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "codex"\n'
+        f'DEBATE_MCP_WAIT = "1"\n'
+    )
+    assert "[WARN] Codex CLI timeout: tool_timeout_sec=180 is below 600" in doktor()
+
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"tool_timeout_sec = true\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "codex"\n'
+        f'DEBATE_MCP_WAIT = "1"\n'
+    )
+    assert "[WARN] Codex CLI timeout: tool_timeout_sec=True is below 600" in doktor()
+
+    # enabled = false, olmayan komut, geçersiz kimlik
+    yaz(f"[mcp_servers.debate-table]\nenabled = false\ncommand = {komut_toml}\n")
+    assert "[WARN] Codex CLI MCP: debate-table is disabled" in doktor()
+
+    yaz('[mcp_servers.debate-table]\ncommand = "kesinlikle-olmayan-komut-xyz"\n')
+    assert "[WARN] Codex CLI MCP: command not found:" in doktor()
+
+    yaz(
+        f"[mcp_servers.debate-table]\n"
+        f"command = {komut_toml}\n"
+        f"[mcp_servers.debate-table.env]\n"
+        f'DEBATE_IDENTITY = "user"\n'
+    )
+    assert "[WARN] Codex CLI MCP: DEBATE_IDENTITY:" in doktor()

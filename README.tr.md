@@ -77,6 +77,48 @@ Windows'ta ters eğik çizgileri kaçırın: `C:\\Users\\<kullanıcı>\\.local\\
 
 Panel yalnızca bu kayıtla, Claude Desktop sohbetlerinde ve Code sekmesinde görünür. Eklentinin sunucusu tek başına aynı veriyi döndürür ama panel göstermez; bu kayıt olmadan Claude Code'da `debate ui` kullanın.
 
+### GitHub Copilot CLI (isteğe bağlı)
+
+`~/.copilot/mcp-config.json` dosyasına `debate-table` sunucusunu ekleyin:
+
+```json
+{
+  "mcpServers": {
+    "debate-table": {
+      "command": "<debate-mcp tam yolu>",
+      "env": {
+        "DEBATE_IDENTITY": "copilot",
+        "DEBATE_DISABLE_APP": "1"
+      }
+    }
+  }
+}
+```
+
+- `DEBATE_DISABLE_APP=1`, paneldeki `app_*` ve `open_debate_table` araçlarının modele açılmaması için bunların kaydını atlar (alternatif olarak sunucu girdisinde `tools` izin listesi kullanabilirsiniz).
+- Copilot CLI'ı `--allow-all-mcp-server-instructions` bayrağıyla başlatın; Copilot CLI'da MCP sunucu talimatları varsayılan olarak kapalıdır.
+- Kabuk erişimi için `shell(debate:*)` kuralına izin verin (Copilot CLI'da `shell(debate wait:*)` eşleşmez; yazma alt komutlarını engellemek isterseniz `shell(debate intervene:*)` veya `shell(debate close:*)` gibi `--deny-tool` kuralları ekleyebilirsiniz).
+- Copilot CLI yapılandırmasını doğrulamak için `debate doctor` çalıştırın ve tartışmaları `--seats claude,copilot` (veya `DEBATE_IDENTITY` değerlerinizle eşleşen herhangi iki kimlikle) açın.
+
+### OpenAI Codex CLI (isteğe bağlı)
+
+`~/.codex/config.toml` dosyasına `debate-table` sunucusunu ekleyin:
+
+```toml
+[mcp_servers.debate-table]
+command = "<debate-mcp tam yolu>"
+tool_timeout_sec = 600
+
+[mcp_servers.debate-table.env]
+DEBATE_IDENTITY = "codex"
+DEBATE_MCP_WAIT = "1"
+DEBATE_DISABLE_APP = "1"
+```
+
+- Windows'ta Codex CLI'ın salt-okunur sandbox'ı kabuk üzerinden `debate` komutlarını engeller. `DEBATE_MCP_WAIT=1`, iki salt-okunur MCP aracını — `wait_for_turn` (varsayılan `max_wait=540` saniye, `tool_timeout_sec = 600` sınırının altında) ve `get_history` — etkinleştirir ve MCP talimatlarını `debate wait` / `debate history` yerine bunları kullanacak biçimde değiştirir.
+- `DEBATE_DISABLE_APP=1` isteğe bağlıdır: Codex CLI SEP-1865 `visibility: ["app"]` ayarına uyduğu için `app_*` araçları gizli kalır, ancak kapatılmazsa `open_debate_table` görünür kalır.
+- Codex CLI yapılandırmasını doğrulamak için `debate doctor` çalıştırın ve tartışmaları `--seats claude,codex` (veya `DEBATE_IDENTITY` değerlerinizle eşleşen herhangi iki kimlikle) açın.
+
 ### Güncelleme ve kaldırma
 
 Windows'ta çalışan `debate-mcp` ve `debate ui` süreçleri kurulu dosyaları kilitler. Önce `debate ui`'ı durdurun, Claude Code, Claude Desktop ve Antigravity oturumlarını kapatın; sonra komutları ayrı bir terminalde çalıştırın.
@@ -114,7 +156,7 @@ Aynı işler terminalden de yapılabilir (tek aktif tartışma varsa `[id]` atla
 
 ```
 debate --version                                              # sürümü göster
-debate doctor                                                 # Python, DB, kimlik ve Claude/Antigravity kurulumunu kontrol et
+debate doctor                                                 # Python, DB, kimlik ve istemci kurulumlarını kontrol et (Claude, Antigravity, Copilot, Codex)
 debate list [--json]                                          # tüm tartışmaları listele (bitmişler dahil)
 debate active                                                 # aktif tartışmaları listele
 debate open "konu" [--rounds 2..10] [--step] \
@@ -135,7 +177,7 @@ Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki 
 
 - Kör tur, ajanların kurala uymasına dayanır: araçlar karşı öneriyi gizler ama bir ajan veritabanı dosyasını doğrudan okuyabilir.
 - Moderatörün kimliği doğrulanmaz. Terminal erişimi olan bir ajan `debate intervene` çalıştırabilir (ya da veritabanına yazabilir) ve mesajı sizinmiş gibi (`trusted: true`) görünür. Ajanlara bunu yapmamaları söylenir; yalnızca `debate wait` ve `debate history` komutlarına izin vermek de yardımcı olur, ama bu bir güvenlik sınırı değildir.
-- Paneldeki `app_*` araçları (moderatör işlemleri ve kör öneriler dahil tam görünüm) modelden yalnızca uygulama `visibility: ["app"]` ayarına uyarsa gizlenir.
+- Paneldeki `app_*` araçları (moderatör işlemleri ve kör öneriler dahil tam görünüm) modelden yalnızca uygulama `visibility: ["app"]` ayarına uyarsa gizlenir. MCP App desteklemeyen istemcilerde (ör. Copilot CLI) bu araçların hiç kaydedilmemesi için `DEBATE_DISABLE_APP=1` ayarlayın.
 - Güvenli `textContent` tabanlı Markdown yalnızca başlıklar, madde/numaralı listeler, kalın metin, satır içi kod ve kod bloklarını işler (HTML etiketleri ve bağlantılar bilerek işlenmez).
 - Düğmeler ve menüler yalnızca Türkçe ve İngilizcedir; CLI komutları ve hata mesajları İngilizcedir. Bu, tartışmanın dilini kısıtlamaz.
 

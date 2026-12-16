@@ -597,3 +597,256 @@ def test_surum_her_yerde_ayni():
     eklenti = json.loads((kok / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert eklenti["version"] == surum
     assert f'version: "{surum}"' in (kok / "masa" / "web" / "mcp_bridge.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("deger", ["1", "true", "TRUE", " yes ", "Yes"])
+def test_debate_disable_app_acikken_app_araclari_kaydedilmez(monkeypatch, deger):
+    monkeypatch.setenv("DEBATE_DISABLE_APP", deger)
+    monkeypatch.delenv("DEBATE_MCP_WAIT", raising=False)
+    s = server.sunucu_olustur("claude")
+    araclar = {t.name for t in asyncio.run(s.list_tools())}
+    assert araclar == {
+        "submit_proposal",
+        "post_argument",
+        "propose_final",
+        "respond_final",
+        "moderator_reply",
+    }
+    assert asyncio.run(s.list_resources()) == []
+
+
+@pytest.mark.parametrize("deger", [None, "", "0", "false", "no", "off"])
+def test_debate_disable_app_kapaliyken_varsayilan_korunur(monkeypatch, deger):
+    if deger is None:
+        monkeypatch.delenv("DEBATE_DISABLE_APP", raising=False)
+    else:
+        monkeypatch.setenv("DEBATE_DISABLE_APP", deger)
+    monkeypatch.delenv("DEBATE_MCP_WAIT", raising=False)
+    s = server.sunucu_olustur("claude")
+    araclar = {t.name for t in asyncio.run(s.list_tools())}
+    assert "open_debate_table" in araclar
+    assert any(a.startswith("app_") for a in araclar)
+    assert "wait_for_turn" not in araclar
+    assert "get_history" not in araclar
+
+
+@pytest.mark.parametrize("deger", ["1", "true", " YES "])
+def test_debate_mcp_wait_araclar_etiketler_ve_talimatlar(monkeypatch, deger):
+    monkeypatch.setenv("DEBATE_MCP_WAIT", deger)
+    monkeypatch.delenv("DEBATE_DISABLE_APP", raising=False)
+    s = server.sunucu_olustur("codex")
+    araclar = {t.name: t for t in asyncio.run(s.list_tools())}
+
+    assert "wait_for_turn" in araclar
+    assert "get_history" in araclar
+    for ad in ("wait_for_turn", "get_history"):
+        etiket = araclar[ad].annotations
+        assert etiket is not None
+        assert etiket.read_only_hint is True
+        assert etiket.open_world_hint is False
+        assert etiket.model_dump(by_alias=True, exclude_none=True) == {
+            "readOnlyHint": True,
+            "openWorldHint": False,
+        }
+
+    talimat = s.instructions or ""
+    assert "You are codex in this debate." in talimat
+    assert "wait_for_turn" in talimat
+    assert "get_history" in talimat
+    assert "debate wait" not in talimat
+    assert "debate history" not in talimat
+    assert "--identity" not in talimat
+    assert '{"ok": false, "new_moderator_messages": [...]}' in talimat
+
+
+def test_debate_mcp_wait_ve_disable_app_birlikte(monkeypatch):
+    monkeypatch.setenv("DEBATE_MCP_WAIT", "1")
+    monkeypatch.setenv("DEBATE_DISABLE_APP", "1")
+    s = server.sunucu_olustur("codex")
+    araclar = {t.name for t in asyncio.run(s.list_tools())}
+    assert araclar == {
+        "submit_proposal",
+        "post_argument",
+        "propose_final",
+        "respond_final",
+        "moderator_reply",
+        "wait_for_turn",
+        "get_history",
+    }
+
+
+def test_wait_for_turn_durumlar_ve_nabiz(monkeypatch):
+    did = db.tartisma_ac("MCP bekleme testi", max_rounds=2, seats=("claude", "codex"))
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    monkeypatch.setenv("DEBATE_MCP_WAIT", "1")
+    s = server.sunucu_olustur("codex")
+
+    # 1. your_turn (debate_id otomatik çözülür + nabız güncellenir)
+    r1 = _cagir(s, "wait_for_turn", {"max_wait": 5.0})
+    assert r1["ok"] is True
+    assert r1["state"] == "your_turn"
+    assert r1["debate_id"] == did
+    assert r1["action"] == "submit_proposal"
+    assert r1["template"]
+    gorunum = db.kullanici_gorunumu(did)
+    assert gorunum["agents"]["codex"]["heartbeat_at"] is not None
+
+    # codex kör önerisini gönderir; artık sıra beklemede
+    db.oneri_gonder(
+        did,
+        "codex",
+        r1["next_after"],
+        {"proposal": "P", "assumptions": "A", "risks": "R", "falsification": "F"},
+    )
+
+    # 2. timeout (max_wait=0 ile hemen timeout döner)
+    r_to = _cagir(s, "wait_for_turn", {"debate_id": did, "after": r1["next_after"], "max_wait": 0})
+    assert r_to["ok"] is True
+    assert r_to["state"] == "timeout"
+    assert r_to["ready"] is False
+
+    # 3. moderator (sıra codex'te değilken moderatör yazar)
+    kisit_id = db.moderator_yaz(did, "constraint", "Yeni kısıt")
+    r_mod = _cagir(s, "wait_for_turn", {"debate_id": did, "after": r1["next_after"], "max_wait": 5.0})
+    assert r_mod["ok"] is True
+    assert r_mod["state"] == "moderator"
+    assert r_mod["next_after"] == kisit_id
+    assert any(m["id"] == kisit_id for m in r_mod["messages"])
+
+    # 4. finished (decision_note ve decision_at eklenir, nabız çağrılmaz)
+    db.kapat(did)
+    db.karar_notu_yaz(did, "Nihai karar notu")
+    nabiz_cagrildi = False
+
+    def sahte_nabiz(*args, **kwargs):
+        nonlocal nabiz_cagrildi
+        nabiz_cagrildi = True
+
+    monkeypatch.setattr(db, "nabiz", sahte_nabiz)
+    r_fin = _cagir(s, "wait_for_turn", {"debate_id": did, "after": r_mod["next_after"], "max_wait": 5.0})
+    assert r_fin["ok"] is True
+    assert r_fin["state"] == "finished"
+    assert r_fin["decision_note"] == "Nihai karar notu"
+    assert r_fin["decision_at"] is not None
+    assert nabiz_cagrildi is False
+
+
+def test_wait_for_turn_periyodik_nabiz_ve_ust_sinir(monkeypatch):
+    did = db.tartisma_ac("Nabız testi", seats=("claude", "codex"))
+    db.oneri_gonder(
+        did,
+        "codex",
+        0,
+        {"proposal": "P", "assumptions": "A", "risks": "R", "falsification": "F"},
+    )
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+
+    saat = [100.0]
+    uykular: list[float] = []
+    nabiz_zamanlari: list[float] = []
+
+    def sahte_monotonic():
+        return saat[0]
+
+    async def sahte_sleep(sn: float):
+        uykular.append(sn)
+        saat[0] += 5.0
+
+    def sahte_nabiz(d, k):
+        nabiz_zamanlari.append(saat[0])
+
+    monkeypatch.setattr(server.time, "monotonic", sahte_monotonic)
+    monkeypatch.setattr(server.asyncio, "sleep", sahte_sleep)
+    monkeypatch.setattr(db, "nabiz", sahte_nabiz)
+
+    # 18s bekleme: t=100 (ilk nabız), t=105, t=110, t=115 (2. nabız, >=15s), t=120 (>=118 bitiş -> timeout)
+    sonuc = _json(asyncio.run(server.wait_for_turn(debate_id=did, after=0, max_wait=18.0)))
+    assert sonuc["ok"] is True
+    assert sonuc["state"] == "timeout"
+    assert nabiz_zamanlari == [100.0, 115.0]
+    assert all(sn <= server._BEKLEME_ARALIGI_SN for sn in uykular)
+
+    # max_wait > 540 üst sınırı 540.0'a kırpılır
+    saat[0] = 0.0
+    nabiz_zamanlari.clear()
+
+    async def hizli_sleep(sn: float):
+        saat[0] += 200.0
+
+    monkeypatch.setattr(server.asyncio, "sleep", hizli_sleep)
+    sonuc2 = _json(asyncio.run(server.wait_for_turn(debate_id=did, after=0, max_wait=9999.0)))
+    assert sonuc2["ok"] is True
+    assert sonuc2["state"] == "timeout"
+    assert saat[0] == 600.0  # 0 -> 200 -> 400 -> 600 (>= 540 kırpılmış sınır)
+
+
+@pytest.mark.parametrize("bozuk", [float("nan"), float("inf"), float("-inf"), -0.1, -10.0, True])
+def test_wait_for_turn_gecersiz_max_wait_reddedilir(monkeypatch, bozuk):
+    did = db.tartisma_ac("Geçersiz max_wait")
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+    sonuc = _json(asyncio.run(server.wait_for_turn(debate_id=did, after=0, max_wait=bozuk)))
+    assert sonuc["ok"] is False
+    assert "max_wait" in sonuc["error"]
+
+
+@pytest.mark.parametrize("bozuk_after", [-1, True])
+def test_wait_for_turn_gecersiz_after_reddedilir(monkeypatch, bozuk_after):
+    did = db.tartisma_ac("Geçersiz after")
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+    sonuc = _json(asyncio.run(server.wait_for_turn(debate_id=did, after=bozuk_after, max_wait=0)))
+    assert sonuc["ok"] is False
+    assert "after" in sonuc["error"]
+
+
+def test_wait_for_turn_ve_get_history_aktif_tartisma_cozumleme(monkeypatch):
+    monkeypatch.setenv("DEBATE_IDENTITY", "claude")
+
+    # 0 aktif tartışma
+    r0_w = _json(asyncio.run(server.wait_for_turn(max_wait=0)))
+    r0_h = _json(server.get_history())
+    assert r0_w == {"ok": False, "error": "No active debate."}
+    assert r0_h == {"ok": False, "error": "No active debate."}
+
+    # 1 aktif tartışma -> otomatik bulunur
+    did1 = db.tartisma_ac("İlk tartışma", template="architecture")
+    r1_h = _json(server.get_history())
+    assert r1_h["ok"] is True
+    assert r1_h["debate_id"] == did1
+    assert r1_h["debate_template"] == "architecture"
+    assert r1_h["debate_template_guidance"] == db.TARTISMA_SABLONLARI["architecture"]["guidance"]
+
+    # 2 aktif tartışma -> liste ile hata döner
+    did2 = db.tartisma_ac("İkinci tartışma")
+    r2_w = _json(asyncio.run(server.wait_for_turn(max_wait=0)))
+    r2_h = _json(server.get_history())
+    for r in (r2_w, r2_h):
+        assert r["ok"] is False
+        assert "Several active debates" in r["error"]
+        assert f"#{did1}" in r["error"] and f"#{did2}" in r["error"]
+
+
+def test_get_history_kor_gizlilik_ve_mcp_cagrisi(monkeypatch):
+    did = db.tartisma_ac("Geçmiş testi", template="tradeoff", seats=("claude", "codex"))
+    db.oneri_gonder(
+        did,
+        "claude",
+        0,
+        {"proposal": "Gizli öneri", "assumptions": "A", "risks": "R", "falsification": "F"},
+    )
+    monkeypatch.setenv("DEBATE_IDENTITY", "codex")
+    monkeypatch.setenv("DEBATE_MCP_WAIT", "1")
+    s = server.sunucu_olustur("codex")
+
+    # Kör turda claude'un önerisi codex'e gizli olmalı
+    r = _cagir(s, "get_history", {"debate_id": did})
+    assert r["ok"] is True
+    assert r["debate_id"] == did
+    assert r["debate_template"] == "tradeoff"
+    assert r["debate_template_guidance"] == db.TARTISMA_SABLONLARI["tradeoff"]["guidance"]
+    assert r["messages"] == []
+
+    # Katılımcı olmayan kimlik hata alır
+    monkeypatch.setenv("DEBATE_IDENTITY", "gemini")
+    r_err = _cagir(s, "get_history", {"debate_id": did})
+    assert r_err["ok"] is False
+    assert "not a participant" in r_err["error"]

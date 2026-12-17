@@ -290,7 +290,8 @@ def sunucu_olustur(kimlik: str | None = None) -> MCPServer:
     if mcp_bekle:
         for okuma_araci in (wait_for_turn, get_history):
             sunucu.add_tool(okuma_araci, annotations=_SALT_OKUNUR_ETIKET)
-    if not _ortam_acik("DEBATE_DISABLE_APP"):
+    # Panel isteğe bağlı: visibility'yi yok sayan istemcilerde app_* araçları modele açılmasın.
+    if _ortam_acik("DEBATE_ENABLE_APP"):
         mcp_app.mcp_app_kaydet(sunucu)
     return sunucu
 

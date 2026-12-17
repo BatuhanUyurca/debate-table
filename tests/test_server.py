@@ -309,6 +309,7 @@ def test_sunucu_olustur_import_aninda_donmaz(monkeypatch):
 
 
 def test_mcp_arac_kaydi_ve_sema_dogrulama(monkeypatch):
+    monkeypatch.setenv("DEBATE_ENABLE_APP", "1")
     s = server.sunucu_olustur("claude")
     araclar = {t.name: t for t in asyncio.run(s.list_tools())}
     assert set(araclar) == {
@@ -601,9 +602,13 @@ def test_surum_her_yerde_ayni(monkeypatch):
     assert f"window.__MASA_VERSION__ = {json.dumps(surum)};" in mcp_app.mcp_app_html()
 
 
-@pytest.mark.parametrize("deger", ["1", "true", "TRUE", " yes ", "Yes"])
-def test_debate_disable_app_acikken_app_araclari_kaydedilmez(monkeypatch, deger):
-    monkeypatch.setenv("DEBATE_DISABLE_APP", deger)
+@pytest.mark.parametrize("deger", [None, "", "0", "false", "no", "off"])
+def test_debate_enable_app_yokken_app_araclari_kaydedilmez(monkeypatch, deger):
+    if deger is None:
+        monkeypatch.delenv("DEBATE_ENABLE_APP", raising=False)
+    else:
+        monkeypatch.setenv("DEBATE_ENABLE_APP", deger)
+    monkeypatch.setenv("DEBATE_DISABLE_APP", "0")  # eski ayar artık etkisiz
     monkeypatch.delenv("DEBATE_MCP_WAIT", raising=False)
     s = server.sunucu_olustur("claude")
     araclar = {t.name for t in asyncio.run(s.list_tools())}
@@ -617,12 +622,10 @@ def test_debate_disable_app_acikken_app_araclari_kaydedilmez(monkeypatch, deger)
     assert asyncio.run(s.list_resources()) == []
 
 
-@pytest.mark.parametrize("deger", [None, "", "0", "false", "no", "off"])
-def test_debate_disable_app_kapaliyken_varsayilan_korunur(monkeypatch, deger):
-    if deger is None:
-        monkeypatch.delenv("DEBATE_DISABLE_APP", raising=False)
-    else:
-        monkeypatch.setenv("DEBATE_DISABLE_APP", deger)
+@pytest.mark.parametrize("deger", ["1", "true", "TRUE", " yes ", "Yes"])
+def test_debate_enable_app_acikken_panel_kaydedilir(monkeypatch, deger):
+    monkeypatch.setenv("DEBATE_ENABLE_APP", deger)
+    monkeypatch.setenv("DEBATE_DISABLE_APP", "1")  # eski ayar artık etkisiz
     monkeypatch.delenv("DEBATE_MCP_WAIT", raising=False)
     s = server.sunucu_olustur("claude")
     araclar = {t.name for t in asyncio.run(s.list_tools())}
@@ -635,7 +638,7 @@ def test_debate_disable_app_kapaliyken_varsayilan_korunur(monkeypatch, deger):
 @pytest.mark.parametrize("deger", ["1", "true", " YES "])
 def test_debate_mcp_wait_araclar_etiketler_ve_talimatlar(monkeypatch, deger):
     monkeypatch.setenv("DEBATE_MCP_WAIT", deger)
-    monkeypatch.delenv("DEBATE_DISABLE_APP", raising=False)
+    monkeypatch.delenv("DEBATE_ENABLE_APP", raising=False)
     s = server.sunucu_olustur("codex")
     araclar = {t.name: t for t in asyncio.run(s.list_tools())}
 
@@ -661,9 +664,9 @@ def test_debate_mcp_wait_araclar_etiketler_ve_talimatlar(monkeypatch, deger):
     assert '{"ok": false, "new_moderator_messages": [...]}' in talimat
 
 
-def test_debate_mcp_wait_ve_disable_app_birlikte(monkeypatch):
+def test_debate_mcp_wait_panel_kapaliyken(monkeypatch):
     monkeypatch.setenv("DEBATE_MCP_WAIT", "1")
-    monkeypatch.setenv("DEBATE_DISABLE_APP", "1")
+    monkeypatch.delenv("DEBATE_ENABLE_APP", raising=False)
     s = server.sunucu_olustur("codex")
     araclar = {t.name for t in asyncio.run(s.list_tools())}
     assert araclar == {

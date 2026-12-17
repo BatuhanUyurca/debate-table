@@ -199,6 +199,21 @@ def _mcp_izni_var(izinler: list[str], arac: str) -> bool:
     return any(k in izinler for k in ("mcp(*)", "mcp(debate-table/*)", f"mcp(debate-table/{arac})"))
 
 
+def _eski_app_ayari(ekle: Callable[[str, str, str], None], ad: str, env: dict[str, Any], yol: Path) -> None:
+    """Eski DEBATE_DISABLE_APP artık etkisiz; hata değil, kaldırılabileceğini söyler."""
+    if _ortam_acik(env, "DEBATE_DISABLE_APP"):
+        ekle("INFO", ad, f"DEBATE_DISABLE_APP is no longer needed (the panel is off by default); you can remove it from {yol}")
+
+
+def _panel_denetle(ekle: Callable[[str, str, str], None], ad: str, env: dict[str, Any], yol: Path) -> None:
+    """MCP App panelinin (open_debate_table) açık olup olmadığını bildirir."""
+    if _ortam_acik(env, "DEBATE_ENABLE_APP"):
+        ekle("OK", ad, "DEBATE_ENABLE_APP=1 is set (open_debate_table panel enabled)")
+    else:
+        ekle("INFO", ad, f"off (open_debate_table not registered); to use the panel, set DEBATE_ENABLE_APP=1 in {yol}")
+    _eski_app_ayari(ekle, ad, env, yol)
+
+
 def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
     """Antigravity MCP kaydı, komut izinleri ve terminal sandbox ayarlarını denetler."""
     gemini = ev / ".gemini"
@@ -222,6 +237,7 @@ def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> Non
         else:
             kimlik = db.kimlik_dogrula(str(_alt_nesne(kayit, "env").get("DEBATE_IDENTITY") or ""))
             ekle("OK", "Antigravity MCP", f"debate-table configured as {kimlik}")
+            _panel_denetle(ekle, "Antigravity panel", _alt_nesne(kayit, "env"), mcp_yolu)
     except db.MasaHatasi as e:
         ekle("WARN", "Antigravity MCP", f"DEBATE_IDENTITY: {e}\n       Fix: set it in {mcp_yolu}")
     except (OSError, ValueError) as e:
@@ -283,18 +299,18 @@ def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
     except db.MasaHatasi as e:
         ekle("WARN", "Copilot CLI MCP", f"DEBATE_IDENTITY: {e}\n       Fix: set it in {copilot_yolu}")
 
-    app_kapali = _ortam_acik(env, "DEBATE_DISABLE_APP")
-    sinirli_arac = _arac_listesi_sinirli(kayit.get("tools"))
-    if not app_kapali and not sinirli_arac:
+    app_acik = _ortam_acik(env, "DEBATE_ENABLE_APP")
+    if app_acik and not _arac_listesi_sinirli(kayit.get("tools")):
         ekle(
             "WARN",
             "Copilot CLI tools",
-            "neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set; Copilot CLI will expose app_* tools\n"
-            f'       Fix: set env.DEBATE_DISABLE_APP="1" or restrict tools in {copilot_yolu}',
+            "DEBATE_ENABLE_APP=1 is set without a tools allowlist; Copilot CLI will expose app_* tools\n"
+            f"       Fix: remove DEBATE_ENABLE_APP or restrict tools in {copilot_yolu}",
         )
     else:
-        neden = "DEBATE_DISABLE_APP=1" if app_kapali else "tools allowlist"
+        neden = "tools allowlist" if app_acik else "panel off by default"
         ekle("OK", "Copilot CLI tools", f"app_* tools hidden ({neden})")
+    _eski_app_ayari(ekle, "Copilot CLI", env, copilot_yolu)
 
     if _ortam_acik(env, "DEBATE_MCP_WAIT"):
         ekle("OK", "Copilot CLI wait", "DEBATE_MCP_WAIT=1 enabled (no shell(debate:*) needed)")
@@ -391,15 +407,7 @@ def _codex_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
             f"       Fix: set tool_timeout_sec = 600 under [mcp_servers.debate-table] in {codex_yolu}",
         )
 
-    if _ortam_acik(env, "DEBATE_DISABLE_APP"):
-        ekle("INFO", "Codex CLI app", "DEBATE_DISABLE_APP=1 is set (open_debate_table hidden)")
-    else:
-        ekle(
-            "INFO",
-            "Codex CLI app",
-            "DEBATE_DISABLE_APP=1 is optional in Codex CLI "
-            "(SEP-1865 hides app_* tools, though open_debate_table stays visible unless disabled)",
-        )
+    _panel_denetle(ekle, "Codex panel", env, codex_yolu)
 
 
 def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:

@@ -17,6 +17,7 @@ def izole_db(tmp_path, monkeypatch):
     yol = tmp_path / "test.db"
     monkeypatch.setenv("DEBATE_DB", str(yol))
     monkeypatch.delenv("DEBATE_APP_HTML", raising=False)
+    monkeypatch.setenv("DEBATE_ENABLE_APP", "1")  # panel araçları isteğe bağlı
     return yol
 
 

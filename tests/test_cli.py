@@ -369,6 +369,7 @@ def test_cli_doctor_ajan_kurulumu(tmp_path, monkeypatch, capsys):
     cikti = doktor()
     assert "[OK] Claude Code" in cikti
     assert "[OK] Antigravity MCP: debate-table configured as gemini" in cikti
+    assert "[INFO] Antigravity panel: off (open_debate_table not registered)" in cikti
     assert "[OK] Antigravity app permissions" in cikti
     assert "sandbox" not in cikti
 
@@ -550,24 +551,24 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
     yaz("[]")
     assert "[WARN] Copilot CLI MCP: cannot read" in doktor()
 
-    # DEBATE_DISABLE_APP=1 yok ve tools joker ("*") -> uyarı + bayrak hatırlatması
+    # DEBATE_ENABLE_APP=1 ve tools joker ("*") -> uyarı + bayrak hatırlatması
     yaz({
         "mcpServers": {
             "debate-table": {
                 "command": sys.executable,
-                "env": {"DEBATE_IDENTITY": "copilot"},
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_ENABLE_APP": "1"},
                 "tools": ["*"],
             }
         }
     })
     cikti = doktor()
     assert "[OK] Copilot CLI MCP: debate-table configured as copilot" in cikti
-    assert "[WARN] Copilot CLI tools: neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set" in cikti
+    assert "[WARN] Copilot CLI tools: DEBATE_ENABLE_APP=1 is set without a tools allowlist" in cikti
     assert "--allow-all-mcp-server-instructions" in cikti
     assert "shell(debate:*)" in cikti
     assert "shell(debate wait:*)" in cikti
 
-    # tools yok ve DEBATE_DISABLE_APP yok -> yine uyarı
+    # Varsayılan: panel kapalı -> OK, eski ayar yoksa not da yok
     yaz({
         "mcpServers": {
             "debate-table": {
@@ -576,9 +577,12 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
             }
         }
     })
-    assert "[WARN] Copilot CLI tools: neither DEBATE_DISABLE_APP=1 nor a tools allowlist is set" in doktor()
+    cikti = doktor()
+    assert "[OK] Copilot CLI tools: app_* tools hidden (panel off by default)" in cikti
+    assert "DEBATE_DISABLE_APP is no longer needed" not in cikti
+    assert "[INFO] Copilot CLI flags:" in cikti
 
-    # DEBATE_DISABLE_APP=1 var -> OK
+    # Eski DEBATE_DISABLE_APP=1 -> hata değil, yalnızca bilgi
     yaz({
         "mcpServers": {
             "debate-table": {
@@ -588,15 +592,15 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
         }
     })
     cikti = doktor()
-    assert "[OK] Copilot CLI tools: app_* tools hidden (DEBATE_DISABLE_APP=1)" in cikti
-    assert "[INFO] Copilot CLI flags:" in cikti
+    assert "[OK] Copilot CLI tools: app_* tools hidden (panel off by default)" in cikti
+    assert "[INFO] Copilot CLI: DEBATE_DISABLE_APP is no longer needed" in cikti
 
-    # tools allowlist var (DEBATE_DISABLE_APP olmadan) -> OK
+    # DEBATE_ENABLE_APP=1 + tools allowlist -> OK
     yaz({
         "mcpServers": {
             "debate-table": {
                 "command": sys.executable,
-                "env": {"DEBATE_IDENTITY": "copilot"},
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_ENABLE_APP": "1"},
                 "tools": ["submit_proposal", "post_argument"],
             }
         }
@@ -618,7 +622,7 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
         "mcpServers": {
             "debate-table": {
                 "command": sys.executable,
-                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_MCP_WAIT": "1"},
             }
         }
     })
@@ -632,7 +636,7 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
             "debate-table": {
                 "command": sys.executable,
                 "timeout": 180000,
-                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_MCP_WAIT": "1"},
             }
         }
     })
@@ -643,7 +647,7 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
             "debate-table": {
                 "command": sys.executable,
                 "timeout": 600000,
-                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_MCP_WAIT": "1"},
             }
         }
     })
@@ -680,7 +684,7 @@ def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
     yaz("[mcp_servers.debate-table\ncommand = ")
     assert "[WARN] Codex CLI MCP: cannot read" in doktor()
 
-    # Geçerli kurulum (DEBATE_DISABLE_APP isteğe bağlı notu)
+    # Geçerli kurulum (panel kapalı notu)
     yaz(
         f"[mcp_servers.debate-table]\n"
         f"command = {komut_toml}\n"
@@ -693,10 +697,10 @@ def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
     assert "[OK] Codex CLI MCP: debate-table configured as codex" in cikti
     assert "[OK] Codex CLI wait: DEBATE_MCP_WAIT=1 enabled" in cikti
     assert "[OK] Codex CLI timeout: tool_timeout_sec=600" in cikti
-    assert "[INFO] Codex CLI app: DEBATE_DISABLE_APP=1 is optional" in cikti
-    assert "open_debate_table" in cikti
+    assert "[INFO] Codex panel: off (open_debate_table not registered)" in cikti
+    assert "DEBATE_ENABLE_APP=1" in cikti
 
-    # DEBATE_DISABLE_APP=1 açıkken bilgi notu güncellenir
+    # DEBATE_ENABLE_APP=1 açıkken panel açık; eski DEBATE_DISABLE_APP yalnızca bilgi
     yaz(
         f"[mcp_servers.debate-table]\n"
         f"command = {komut_toml}\n"
@@ -704,11 +708,13 @@ def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
         f"[mcp_servers.debate-table.env]\n"
         f'DEBATE_IDENTITY = "codex"\n'
         f'DEBATE_MCP_WAIT = "1"\n'
+        f'DEBATE_ENABLE_APP = "1"\n'
         f'DEBATE_DISABLE_APP = "1"\n'
     )
     cikti = doktor()
     assert "[OK] Codex CLI timeout: tool_timeout_sec=900" in cikti
-    assert "[INFO] Codex CLI app: DEBATE_DISABLE_APP=1 is set" in cikti
+    assert "[OK] Codex panel: DEBATE_ENABLE_APP=1 is set" in cikti
+    assert "[INFO] Codex panel: DEBATE_DISABLE_APP is no longer needed" in cikti
 
     # DEBATE_MCP_WAIT eksik ve tool_timeout_sec eksik
     yaz(

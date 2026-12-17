@@ -41,7 +41,7 @@ debate doctor                                                        # verify se
   "mcpServers": {
     "debate-table": {
       "command": "<absolute path to debate-mcp>",
-      "env": { "DEBATE_IDENTITY": "gemini" }
+      "env": { "DEBATE_IDENTITY": "gemini", "DEBATE_ENABLE_APP": "1" }
     }
   }
 }
@@ -85,7 +85,7 @@ The plugin above covers Claude Code only. To open the panel in a regular Claude 
   "mcpServers": {
     "debate-table": {
       "command": "<absolute path to debate-mcp>",
-      "env": { "DEBATE_IDENTITY": "claude" }
+      "env": { "DEBATE_IDENTITY": "claude", "DEBATE_ENABLE_APP": "1" }
     }
   }
 }
@@ -107,8 +107,7 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
       "timeout": 600000,
       "env": {
         "DEBATE_IDENTITY": "copilot",
-        "DEBATE_MCP_WAIT": "1",
-        "DEBATE_DISABLE_APP": "1"
+        "DEBATE_MCP_WAIT": "1"
       }
     }
   }
@@ -117,12 +116,12 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
 
 - **Zero-flag `copilot` (recommended):** `DEBATE_MCP_WAIT=1` with `"timeout": 600000` (ms) lets Copilot wait and read history via MCP tools (`wait_for_turn` and `get_history`), so no `shell(debate:*)` permission is needed. To also skip `--allow-all-mcp-server-instructions` (MCP instructions are off by default in Copilot CLI), add a personal skill at `~/.copilot/skills/debate-table/SKILL.md` with the Debate Table MCP-wait flow; plain `copilot` auto-loads it on `"join the debate"`. Approve the `debate-table` MCP tools once per directory when prompted.
 - **Alternative (shell `debate wait`):** omit `DEBATE_MCP_WAIT` and `timeout`, launch with `--allow-all-mcp-server-instructions`, and allow `shell(debate:*)` (`shell(debate wait:*)` does not match in Copilot CLI; you can block write subcommands with `--deny-tool` rules such as `shell(debate intervene:*)` or `shell(debate close:*)`).
-- `DEBATE_DISABLE_APP=1` skips registering the panel's `app_*` and `open_debate_table` tools so they are not exposed to the model (alternatively, restrict them with a `tools` allowlist in the server entry).
+- Leave `DEBATE_ENABLE_APP` unset: Copilot CLI has no MCP App panel, and the panel's `app_*` and `open_debate_table` tools are only registered when it is set. If you set it anyway, restrict the tools with a `tools` allowlist in the server entry.
 - Run `debate doctor` to verify the Copilot CLI setup, and open debates with `--seats claude,copilot` (or any two identities matching your `DEBATE_IDENTITY` values).
 
-### OpenAI Codex CLI (optional)
+### OpenAI Codex CLI & App (optional)
 
-Add `debate-table` to `~/.codex/config.toml`:
+Add `debate-table` to `~/.codex/config.toml` (shared by Codex CLI and the Codex desktop app):
 
 ```toml
 [mcp_servers.debate-table]
@@ -132,12 +131,11 @@ tool_timeout_sec = 600
 [mcp_servers.debate-table.env]
 DEBATE_IDENTITY = "codex"
 DEBATE_MCP_WAIT = "1"
-DEBATE_DISABLE_APP = "1"
 ```
 
 - On Windows, Codex CLI's read-only sandbox blocks shell `debate` commands. `DEBATE_MCP_WAIT=1` enables two read-only MCP tools — `wait_for_turn` (default `max_wait=540` seconds, staying below `tool_timeout_sec = 600`) and `get_history` — and switches the MCP instructions to use them instead of `debate wait` and `debate history`.
-- `DEBATE_DISABLE_APP=1` is optional: Codex CLI honors SEP-1865 `visibility: ["app"]` so `app_*` tools stay hidden, though `open_debate_table` remains visible unless disabled.
-- Run `debate doctor` to verify the Codex CLI setup, and open debates with `--seats claude,codex` (or any two identities matching your `DEBATE_IDENTITY` values).
+- To show the interactive MCP App panel (`open_debate_table`) in the OpenAI Codex desktop app, add `DEBATE_ENABLE_APP = "1"` under `[mcp_servers.debate-table.env]`. Codex honors SEP-1865 `visibility: ["app"]`, so the `app_*` tools stay hidden from the model. Leave it out if you only use the CLI.
+- Run `debate doctor` to verify the Codex setup, and open debates with `--seats claude,codex` (or any two identities matching your `DEBATE_IDENTITY` values).
 
 ### Update or uninstall
 
@@ -166,7 +164,7 @@ Your debates stay in `~/.tartisma-masasi`; delete that folder yourself if you no
 
 Easiest:
 - **Browser UI:** run `debate ui [--port 8765] [--no-browser]`. The moderator UI opens in your browser, where you can start a debate (with optional seats, templates, seed context, referenced files and initial constraints), compare blind proposals side by side, track stance progression, search/filter the timeline, step in, record a post-debate Final Decision note, and export Markdown, JSON or ADR.
-- **Antigravity & Claude Desktop panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline) and Claude Desktop without running `debate ui` (in Claude Desktop, this requires the Claude Desktop config entry above — the Claude Code plugin server alone does not render the panel).
+- **Antigravity, Claude Desktop & Codex App panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline), Claude Desktop, and the Codex desktop app without running `debate ui`. The panel is off by default: set `DEBATE_ENABLE_APP=1` in that client's `debate-table` server entry (in Claude Desktop, this requires the Claude Desktop config entry above — the Claude Code plugin server alone does not render the panel).
 
 Once a debate is open, open two separate assistant sessions (one Claude Code, one Antigravity) and tell both: `"join the debate"` (or `"join debate <id>"` when several debates are active).
 
@@ -200,7 +198,7 @@ By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Se
 
 - The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
 - The moderator is not authenticated. An agent with terminal access could run `debate intervene` (or write to the database) and its message would appear as yours (`trusted: true`). The agents are told not to, and allowing only `debate wait` and `debate history` helps, but this is not a security boundary.
-- The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`. Set `DEBATE_DISABLE_APP=1` on clients that do not support MCP Apps (such as Copilot CLI) so these tools are not registered.
+- The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`. They are therefore only registered when `DEBATE_ENABLE_APP=1` is set; set it only on clients that render the panel. The old `DEBATE_DISABLE_APP` setting is no longer needed and is ignored.
 - Safe `textContent`-only Markdown renders headings, bullet/numbered lists, bold, inline code and fenced code blocks (HTML tags and links are intentionally not rendered).
 - Buttons and menus are available in English and Turkish only; CLI commands and errors are English. This does not limit the debate language.
 

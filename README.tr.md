@@ -170,6 +170,8 @@ En kolayı:
 
 Tartışmayı başlattıktan sonra iki ayrı asistan oturumu açın (biri Claude Code, biri Antigravity) ve ikisine de `"join the debate"` (ya da `"tartışmaya katıl"`; birden fazla aktif tartışma varsa `"join debate <id>"`) deyin.
 
+Ya da hepsini Claude Code'a bırakın: eklentideki `debate-with` skill'i tartışmayı açar, diğer ajanı bir terminal sekmesinde başlatır ve Claude olarak katılır. İstemeniz yeter, örneğin `"Gemini ile bu servisi bölmeli miyiz tartış"` ya da `"bunu Codex ile tartış"`. Yukarıdaki gibi kurulduklarında Gemini (Antigravity CLI), Codex CLI ve Copilot CLI ile çalışır; ajanı başlatamazsa çalıştırmanız gereken komutu verir. Konuyu yazdığınız gibi kullanır, istemediğiniz seçenek eklemez.
+
 Tartışma, konunun dilinde yürür: konuyu Türkçe, İngilizce, Almanca ya da başka bir dilde açın, ajanlara o dilde yanıt vermeleri söylenir. Dili değiştirmek için onlara başka bir dilde yazın ya da istediğiniz dili belirtin.
 
 Aynı işler terminalden de yapılabilir (tek aktif tartışma varsa `[id]` atlanabilir):

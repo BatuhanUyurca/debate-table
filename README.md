@@ -170,6 +170,8 @@ Easiest:
 
 Once a debate is open, open two separate assistant sessions (one Claude Code, one Antigravity) and tell both: `"join the debate"` (or `"join debate <id>"` when several debates are active).
 
+Or let Claude Code do all of it: the plugin's `debate-with` skill opens the debate, starts the other agent in a terminal tab and joins as Claude. Just ask, for example `"debate with Gemini whether we should split this service"` or `"debate this with Codex"`. It works with Gemini (Antigravity CLI), Codex CLI and Copilot CLI once each is set up as above; if it cannot start the agent, it gives you the command to run. It uses your topic as you wrote it and adds no options you did not ask for.
+
 The debate runs in the language of your topic: open it in Turkish, English, German or any other language and the agents are told to answer in that language. To switch, write to them in another language or ask for one.
 
 The same can be done from the terminal (omit `[id]` when only one debate is active):

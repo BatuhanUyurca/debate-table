@@ -49,6 +49,11 @@ The goal is **to tell the right idea apart**, not to build an agent army. Models
 - **Moderator panel tools rely on host visibility enforcement.** The `app_*` CRUD and export tools are registered on `debate-mcp` with `_meta.ui.visibility = ["app"]` (SEP-1865) so they stay hidden from the model. Hosts that ignore `visibility` hints would expose moderator actions and full views (including blind proposals) to agents.
 - **The panel is opt-in (`DEBATE_ENABLE_APP=1`).** `open_debate_table` and the `app_*` tools are registered only when `DEBATE_ENABLE_APP=1` is set. A host that ignores `visibility` would otherwise hand moderator actions and blind proposals to the model, and a host that cannot render the panel (such as the Claude Code plugin server) still lets the model call `open_debate_table` and claim it opened something. The cost: users of Claude Desktop, the Antigravity desktop app and the Codex desktop app must add one env entry to see the panel. The old `DEBATE_DISABLE_APP` setting is ignored; `debate doctor` notes it can be removed instead of failing.
 
+## Security
+
+- **Threat model:** agents are cooperative; seats are not an isolation boundary. Seat identities (`DEBATE_IDENTITY`), blind-round hiding, and moderator commands assume cooperative local agents rather than adversarial isolation — an agent with shell or filesystem access can read or write the SQLite database directly. See [`SECURITY.md`](../SECURITY.md).
+- **Local-only UI and untrusted agent output.** `debate ui` binds to `127.0.0.1` only, enforces `Host` header checks and JSON-only `POST` requests, and renders all agent text through `textContent` (never `innerHTML`).
+
 ## Setup checks
 
 - **`debate doctor` reads agent settings but never edits them.** Missing setup is a warning, not a failure. This includes `debate-mcp` missing from `PATH`, because Claude's `PATH` can differ from the terminal's. The MCP tool rules it checks come from the same list as the turn templates.

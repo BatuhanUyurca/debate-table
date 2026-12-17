@@ -196,6 +196,7 @@ Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki 
 
 ## Bilinen sınırlar
 
+- **Tehdit modeli:** ajanlar işbirlikçidir; koltuklar bir izolasyon sınırı değildir. Ayrıntılar için bkz. [SECURITY.md](SECURITY.md) (İngilizce).
 - Kör tur, ajanların kurala uymasına dayanır: araçlar karşı öneriyi gizler ama bir ajan veritabanı dosyasını doğrudan okuyabilir.
 - Moderatörün kimliği doğrulanmaz. Terminal erişimi olan bir ajan `debate intervene` çalıştırabilir (ya da veritabanına yazabilir) ve mesajı sizinmiş gibi (`trusted: true`) görünür. Ajanlara bunu yapmamaları söylenir; yalnızca `debate wait` ve `debate history` komutlarına izin vermek de yardımcı olur, ama bu bir güvenlik sınırı değildir.
 - Paneldeki `app_*` araçları (moderatör işlemleri ve kör öneriler dahil tam görünüm) modelden yalnızca uygulama `visibility: ["app"]` ayarına uyarsa gizlenir. Bu yüzden yalnızca `DEBATE_ENABLE_APP=1` ayarlıyken kaydedilirler; bunu yalnızca paneli çizen istemcilerde açın. Eski `DEBATE_DISABLE_APP` ayarına artık gerek yoktur ve yok sayılır.

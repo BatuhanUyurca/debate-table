@@ -196,6 +196,7 @@ By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Se
 
 ## Known limitations
 
+- **Threat model:** agents are cooperative; seats are not an isolation boundary. See [SECURITY.md](SECURITY.md) for details.
 - The blind round relies on the agents following the rules: the tools hide the other proposal, but an agent could still read the database file directly.
 - The moderator is not authenticated. An agent with terminal access could run `debate intervene` (or write to the database) and its message would appear as yours (`trusted: true`). The agents are told not to, and allowing only `debate wait` and `debate history` helps, but this is not a security boundary.
 - The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`. They are therefore only registered when `DEBATE_ENABLE_APP=1` is set; set it only on clients that render the panel. The old `DEBATE_DISABLE_APP` setting is no longer needed and is ignored.

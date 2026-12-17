@@ -55,6 +55,7 @@ Match the opponent to its launch command:
 | `codex` (Codex CLI) | `codex 'join debate <id>'` |
 | `copilot` (Copilot CLI) | `copilot -i 'join debate <id>'` if `~/.copilot/skills/debate-table/SKILL.md` exists (zero-flag mode), otherwise `copilot --allow-all-mcp-server-instructions -i 'join debate <id>'` |
 
+- **Language:** write the join message in the language the user is speaking to you, not always English (e.g. Turkish: `agy -i 'tartışmaya katıl <id>'`). The opponent takes the debate language from it when the topic shows none. Keep the debate number in it.
 - **Seat = identity:** each seat must equal the `DEBATE_IDENTITY` set in that client's `debate-table` MCP config, or the opponent cannot join. `debate doctor` shows each client's setup.
 - **Unknown opponent:** if the user names an agent that is not in this table, do not guess a command. Open the debate with `--seats <my_seat>,<name>` and tell the user to start that agent and type `join debate <id>` in it.
 

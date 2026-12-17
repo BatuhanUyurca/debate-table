@@ -39,7 +39,7 @@ KURALLAR = """You are {kimlik} in this debate. Always add --identity {kimlik} to
 
 Debate Table: two agents first submit blind proposals on the same topic, then debate. The user is the moderator.
 
-Language: these instructions are in English, but the debate is not tied to English. Write everything (proposals, arguments, list items, finals, replies, notes) in the language of the debate topic. If the moderator asks for another language or writes in one, switch to it. Do not translate tool names, field names or stance values.
+Language: these instructions are in English, but the debate is not tied to English. Write everything (proposals, arguments, list items, finals, replies, notes) in the language of the debate topic. If the topic shows no language (only numbers, code or names), use the language the user writes to you in. If the moderator asks for another language or writes in one, switch to it. Do not translate tool names, field names or stance values.
 
 Flow:
 1. When the user says "join the debate" (in any language, e.g. "tartışmaya katıl"), run `debate wait --identity {kimlik}` IN THE BACKGROUND and end your turn.
@@ -70,7 +70,7 @@ KURALLAR_MCP_WAIT = """You are {kimlik} in this debate.
 
 Debate Table: two agents first submit blind proposals on the same topic, then debate. The user is the moderator.
 
-Language: these instructions are in English, but the debate is not tied to English. Write everything (proposals, arguments, list items, finals, replies, notes) in the language of the debate topic. If the moderator asks for another language or writes in one, switch to it. Do not translate tool names, field names or stance values.
+Language: these instructions are in English, but the debate is not tied to English. Write everything (proposals, arguments, list items, finals, replies, notes) in the language of the debate topic. If the topic shows no language (only numbers, code or names), use the language the user writes to you in. If the moderator asks for another language or writes in one, switch to it. Do not translate tool names, field names or stance values.
 
 Flow:
 1. When the user says "join the debate" (in any language, e.g. "tartışmaya katıl"), call the `wait_for_turn` MCP tool.

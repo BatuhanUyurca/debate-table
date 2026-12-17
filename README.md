@@ -30,8 +30,21 @@ Requires Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code and the A
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # installs the debate and debate-mcp commands
 claude plugin marketplace add BatuhanUyurca/debate-table
 claude plugin install debate-table@debate-table
-agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>
+agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>  # Antigravity CLI only
 debate doctor                                                        # verify setup and print missing Antigravity rules
+```
+
+`agy mcp add` configures the Antigravity CLI only. If you use the Antigravity desktop app, add the server to `~/.gemini/config/mcp_config.json` instead:
+
+```json
+{
+  "mcpServers": {
+    "debate-table": {
+      "command": "<absolute path to debate-mcp>",
+      "env": { "DEBATE_IDENTITY": "gemini" }
+    }
+  }
+}
 ```
 
 To work on the code instead, clone the repository and run `uv tool install --editable .` and `claude plugin marketplace add <this folder>` in it.
@@ -40,7 +53,7 @@ Run `uv tool dir --bin` to find the folder containing `debate-mcp` (`debate-mcp.
 
 In Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<resolved path>)` for the database folder (do not use `~`, as the sandbox does not expand it — paste the exact line printed by `debate doctor`), otherwise `debate wait` can fail with `unable to open database file`.
 
-In Claude Code, the debate stops at a permission prompt unless you approve these commands and tools. To allow them up front, merge this into `~/.claude/settings.json` (if Claude Code runs commands through PowerShell, add the two command rules with `PowerShell(...)` as well):
+In Claude Code, the debate stops at a permission prompt unless you approve these commands and tools. To allow them up front, merge this into `~/.claude/settings.json` (if Claude Code runs commands through PowerShell, add the two command rules with `PowerShell(...)` as well; `mcp__plugin_debate-table_debate-table__*` covers the plugin server and `mcp__debate-table__*` covers the optional Claude Desktop server entry below):
 
 ```json
 {
@@ -52,7 +65,12 @@ In Claude Code, the debate stops at a permission prompt unless you approve these
       "mcp__plugin_debate-table_debate-table__post_argument",
       "mcp__plugin_debate-table_debate-table__propose_final",
       "mcp__plugin_debate-table_debate-table__respond_final",
-      "mcp__plugin_debate-table_debate-table__moderator_reply"
+      "mcp__plugin_debate-table_debate-table__moderator_reply",
+      "mcp__debate-table__submit_proposal",
+      "mcp__debate-table__post_argument",
+      "mcp__debate-table__propose_final",
+      "mcp__debate-table__respond_final",
+      "mcp__debate-table__moderator_reply"
     ]
   }
 }
@@ -75,7 +93,7 @@ The plugin above covers Claude Code only. To open the panel in a regular Claude 
 
 On Windows, escape the backslashes: `C:\\Users\\<you>\\.local\\bin\\debate-mcp.exe`. Quit Claude Desktop completely, reopen it, and write `open debate table` in a new chat.
 
-The panel appears only through this entry, in Claude Desktop chats and in its Code tab. The plugin's server alone returns the same data but no panel, so in Claude Code without this entry use `debate ui`.
+The plugin server alone does not render the MCP App panel (it returns the same data without a panel). Rendering the panel in Claude Desktop chats or its Code tab requires this Claude Desktop config entry; in Claude Code without it, use `debate ui`.
 
 ### GitHub Copilot CLI (optional)
 
@@ -148,7 +166,7 @@ Your debates stay in `~/.tartisma-masasi`; delete that folder yourself if you no
 
 Easiest:
 - **Browser UI:** run `debate ui [--port 8765] [--no-browser]`. The moderator UI opens in your browser, where you can start a debate (with optional seats, templates, seed context, referenced files and initial constraints), compare blind proposals side by side, track stance progression, search/filter the timeline, step in, record a post-debate Final Decision note, and export Markdown, JSON or ADR.
-- **Antigravity & Claude Desktop panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline) and Claude Desktop without running `debate ui`.
+- **Antigravity & Claude Desktop panel (MCP App):** `debate-mcp` exposes `open_debate_table` (`ui://debate-table/app.html`, SEP-1865), which opens the same interactive UI directly inside Antigravity (side pane, sidebar, or inline) and Claude Desktop without running `debate ui` (in Claude Desktop, this requires the Claude Desktop config entry above — the Claude Code plugin server alone does not render the panel).
 
 Once a debate is open, open two separate assistant sessions (one Claude Code, one Antigravity) and tell both: `"join the debate"` (or `"join debate <id>"` when several debates are active).
 
@@ -173,6 +191,7 @@ debate delete 3                                               # permanently dele
 ```
 
 Set `DEBATE_DB` to point `debate` and `debate-mcp` at a custom SQLite file instead of `~/.tartisma-masasi/masa.db`.
+Set `DEBATE_APP_HTML` to a local HTML file path to override the bundled MCP App panel UI served by `debate-mcp` (`ui://debate-table/app.html`).
 By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Seat 1 / Seat 2 in the UI) and configure `DEBATE_IDENTITY` to pair any two lowercase model identities.
 
 ## Known limitations

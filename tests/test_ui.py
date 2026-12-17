@@ -1,8 +1,10 @@
 import http.client
 import json
 import re
+import socket
 import sqlite3
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -443,3 +445,42 @@ def test_gecersiz_koltuklar_400_doner(adres):
         kod, govde = _istek(adres + "/api/debates", {"topic": "Koltuk testi", "seats": seats})
         assert kod == 400, f"seats={seats!r} için 400 bekleniyordu, {kod} geldi: {govde}"
         assert "error" in json.loads(govde)
+
+
+def test_post_sorgu_dizgisi_temizlenir(adres):
+    kod, govde = _istek(adres + "/api/debates?foo=bar", {"topic": "Sorgu testi"})
+    assert kod == 200
+    did = json.loads(govde)["id"]
+    kod_kapat, govde_kapat = _istek(f"{adres}/api/debates/{did}/close?reason=test", {})
+    assert kod_kapat == 200
+    assert json.loads(govde_kapat) == {"ok": True}
+
+
+def test_derin_ic_ice_json_400_doner(adres):
+    derin = b"[" * 2000 + b"]" * 2000
+    kod, govde = _istek(adres + "/api/debates", ham=derin)
+    assert kod == 400
+    hata = json.loads(govde)
+    assert "error" in hata and hata["error"]
+
+
+def test_soket_zaman_asimi_yavas_istemciyi_keser(tmp_path, monkeypatch):
+    assert ui.Isleyici.timeout == 10
+    monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))
+    monkeypatch.setattr(ui.Isleyici, "timeout", 0.2)
+    sunucu = ui.Sunucu(("127.0.0.1", 0), ui.Isleyici)
+    t = threading.Thread(target=sunucu.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+    t.start()
+    try:
+        t0 = time.monotonic()
+        with socket.create_connection(("127.0.0.1", sunucu.server_port), timeout=3) as s:
+            s.sendall(b"POST /api/debates HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            veri = s.recv(1024)
+        assert veri == b""
+        assert time.monotonic() - t0 < 2.0
+        # Sunucu normal isteklere yanıt vermeye devam eder.
+        assert _istek(f"http://127.0.0.1:{sunucu.server_port}/api/debates")[0] == 200
+    finally:
+        sunucu.shutdown()
+        t.join(timeout=5)
+        sunucu.server_close()

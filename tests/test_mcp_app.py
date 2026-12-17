@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+from importlib import metadata
 import json
+from pathlib import Path
 import sqlite3
+import tomllib
 
 import pytest
 
@@ -372,3 +375,23 @@ def test_mcp_app_html_kopru_dosyasi_yokken_calisir(monkeypatch):
     assert "<style>" in html
     assert html.count("<script>") == 1
     assert 'src="/app.js"' not in html
+
+
+def test_mcp_app_html_dil_baslik_ve_paket_surumu(monkeypatch):
+    pyproject = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    beklenen_surum = pyproject["project"]["version"]
+
+    html = mcp_app.mcp_app_html()
+    assert '<html lang="en">' in html
+    assert "<title>Debate Table</title>" in html
+    assert f"window.__MASA_VERSION__ = {json.dumps(beklenen_surum)};" in html
+    assert beklenen_surum not in mcp_app._paket_metni_oku("mcp_bridge.js")
+
+    def paket_yok(_ad: str) -> str:
+        raise metadata.PackageNotFoundError(_ad)
+
+    monkeypatch.setattr(mcp_app.metadata, "version", paket_yok)
+    assert mcp_app._paket_surumu() == "0.0.0"
+    assert 'window.__MASA_VERSION__ = "0.0.0";' in mcp_app.mcp_app_html()

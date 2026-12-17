@@ -4,7 +4,16 @@
   // Yalnızca iframe içinde kendiliğinden etkinleşir; tarayıcıdaki `debate ui` akışına dokunmaz.
 
   const PROTOKOL_SURUMU = "2026-01-26";
-  const UYGULAMA_BILGISI = { name: "Debate Table", version: "0.5.2" };
+  const VARSAYILAN_SURUM = "0.0.0";
+
+  function uygulamaBilgisi(win) {
+    const surum = win && typeof win.__MASA_VERSION__ === "string" && win.__MASA_VERSION__.trim()
+      ? win.__MASA_VERSION__.trim()
+      : VARSAYILAN_SURUM;
+    return { name: "Debate Table", version: surum };
+  }
+
+  const UYGULAMA_BILGISI = uygulamaBilgisi(typeof window !== "undefined" ? window : null);
   const VARSAYILAN_ZAMAN_ASIMI_MS = 15000;
   // Alttan sabit yazı alanı görünür kalsın diye uzun tartışma panelin içinde kayar.
   const EN_FAZLA_YUKSEKLIK = 700;
@@ -247,7 +256,7 @@
         try {
           const sonuc = await istekGonder("ui/initialize", {
             protocolVersion: PROTOKOL_SURUMU,
-            appInfo: UYGULAMA_BILGISI,
+            appInfo: uygulamaBilgisi(win),
             appCapabilities: {},
           });
           if (sonuc && sonuc.hostContext) {
@@ -323,7 +332,9 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       PROTOKOL_SURUMU,
+      VARSAYILAN_SURUM,
       UYGULAMA_BILGISI,
+      uygulamaBilgisi,
       temaUygula,
       aracSonucuCoz,
       yolCoz,

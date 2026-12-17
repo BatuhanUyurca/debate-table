@@ -30,8 +30,21 @@ Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code ve Antigravity CLI
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # debate ve debate-mcp komutlarını kurar
 claude plugin marketplace add BatuhanUyurca/debate-table
 claude plugin install debate-table@debate-table
-agy mcp add --env DEBATE_IDENTITY=gemini debate-table <debate-mcp yolu>
+agy mcp add --env DEBATE_IDENTITY=gemini debate-table <debate-mcp yolu>  # yalnızca Antigravity CLI
 debate doctor                                                        # kurulumu doğrula ve eksik Antigravity kurallarını göster
+```
+
+`agy mcp add` yalnızca Antigravity CLI içindir. Antigravity masaüstü uygulamasını kullanıyorsanız sunucuyu bunun yerine `~/.gemini/config/mcp_config.json` dosyasına ekleyin:
+
+```json
+{
+  "mcpServers": {
+    "debate-table": {
+      "command": "<debate-mcp tam yolu>",
+      "env": { "DEBATE_IDENTITY": "gemini" }
+    }
+  }
+}
 ```
 
 Kod üzerinde çalışmak için bunun yerine repoyu klonlayın ve içinde `uv tool install --editable .` ile `claude plugin marketplace add <bu klasör>` komutlarını çalıştırın.
@@ -40,7 +53,7 @@ Kod üzerinde çalışmak için bunun yerine repoyu klonlayın ve içinde `uv to
 
 Antigravity'de `command(regex:debate wait( .*)?)` ve `command(regex:debate history( .*)?)` komut izinlerini, ayrıca `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` ve `mcp(debate-table/moderator_reply)` araç izinlerini ekleyin. Terminal sandbox açıksa veritabanı klasörü için `write_file(<tam yol>)` iznini de ekleyin (`~` kullanmayın, sandbox bunu açmaz — `debate doctor` çıktısındaki tam satırı yapıştırın); aksi halde `debate wait` komutu `unable to open database file` hatası verebilir.
 
-Claude Code'da bu komut ve araçlara izin vermezseniz tartışma onay penceresinde durur. Baştan izin vermek için aşağıdakini `~/.claude/settings.json` dosyasındaki ayarlarla birleştirin (Claude Code komutları PowerShell ile çalıştırıyorsa iki komut kuralını `PowerShell(...)` biçiminde de ekleyin):
+Claude Code'da bu komut ve araçlara izin vermezseniz tartışma onay penceresinde durur. Baştan izin vermek için aşağıdakini `~/.claude/settings.json` dosyasındaki ayarlarla birleştirin (Claude Code komutları PowerShell ile çalıştırıyorsa iki komut kuralını `PowerShell(...)` biçiminde de ekleyin; `mcp__plugin_debate-table_debate-table__*` eklenti sunucusu, `mcp__debate-table__*` ise aşağıdaki isteğe bağlı Claude Desktop sunucu kaydı içindir):
 
 ```json
 {
@@ -52,7 +65,12 @@ Claude Code'da bu komut ve araçlara izin vermezseniz tartışma onay penceresin
       "mcp__plugin_debate-table_debate-table__post_argument",
       "mcp__plugin_debate-table_debate-table__propose_final",
       "mcp__plugin_debate-table_debate-table__respond_final",
-      "mcp__plugin_debate-table_debate-table__moderator_reply"
+      "mcp__plugin_debate-table_debate-table__moderator_reply",
+      "mcp__debate-table__submit_proposal",
+      "mcp__debate-table__post_argument",
+      "mcp__debate-table__propose_final",
+      "mcp__debate-table__respond_final",
+      "mcp__debate-table__moderator_reply"
     ]
   }
 }
@@ -75,7 +93,7 @@ Yukarıdaki eklenti yalnızca Claude Code içindir. Paneli normal bir Claude Des
 
 Windows'ta ters eğik çizgileri kaçırın: `C:\\Users\\<kullanıcı>\\.local\\bin\\debate-mcp.exe`. Claude Desktop'ı tamamen kapatıp yeniden açın ve yeni bir sohbette `open debate table` yazın.
 
-Panel yalnızca bu kayıtla, Claude Desktop sohbetlerinde ve Code sekmesinde görünür. Eklentinin sunucusu tek başına aynı veriyi döndürür ama panel göstermez; bu kayıt olmadan Claude Code'da `debate ui` kullanın.
+Eklenti sunucusu tek başına MCP App panelini çizmez (aynı veriyi panelsiz döndürür). Panelin Claude Desktop sohbetlerinde veya Code sekmesinde görünmesi için bu Claude Desktop yapılandırma kaydı gerekir; bu kayıt olmadan Claude Code'da `debate ui` kullanın.
 
 ### GitHub Copilot CLI (isteğe bağlı)
 
@@ -148,7 +166,7 @@ Tartışmalarınız `~/.tartisma-masasi` klasöründe kalır; gerekmiyorsa klas�
 
 En kolayı:
 - **Tarayıcı arayüzü:** `debate ui [--port 8765] [--no-browser]` komutunu çalıştırın. Açılan moderatör arayüzünden tartışma başlatabilir (isteğe bağlı özel koltuklar, şablonlar, başlangıç bağlamı, dosya yolları ve başlangıç kısıtlarıyla), kör önerileri yan yana karşılaştırabilir, tutum çizelgesini izleyebilir, zaman çizelgesinde arama/filtre yapabilir, araya girebilir, tartışma sonrası Nihai Karar notu kaydedebilir ve Markdown, JSON ya da ADR olarak dışa aktarabilirsiniz.
-- **Antigravity ve Claude Desktop paneli (MCP App):** `debate-mcp` sunucusu `open_debate_table` (`ui://debate-table/app.html`, SEP-1865) aracını sunar; böylece aynı etkileşimli arayüz `debate ui` açmadan doğrudan Antigravity'de (yan panel, sol menü veya sohbet içi) ve Claude Desktop'ta açılır.
+- **Antigravity ve Claude Desktop paneli (MCP App):** `debate-mcp` sunucusu `open_debate_table` (`ui://debate-table/app.html`, SEP-1865) aracını sunar; böylece aynı etkileşimli arayüz `debate ui` açmadan doğrudan Antigravity'de (yan panel, sol menü veya sohbet içi) ve Claude Desktop'ta açılır (Claude Desktop'ta panelin çizilmesi için yukarıdaki Claude Desktop yapılandırma kaydı gerekir — Claude Code eklenti sunucusu tek başına paneli çizmez).
 
 Tartışmayı başlattıktan sonra iki ayrı asistan oturumu açın (biri Claude Code, biri Antigravity) ve ikisine de `"join the debate"` (ya da `"tartışmaya katıl"`; birden fazla aktif tartışma varsa `"join debate <id>"`) deyin.
 
@@ -173,6 +191,7 @@ debate delete 3                                               # bitmiş 3 numara
 ```
 
 `debate` ve `debate-mcp` komutlarının `~/.tartisma-masasi/masa.db` yerine başka bir SQLite dosyasını kullanması için `DEBATE_DB` ortam değişkenini ayarlayabilirsiniz.
+`debate-mcp` sunucusunun MCP App paneli (`ui://debate-table/app.html`) için paketlenmiş arayüz yerine yerel bir HTML dosyasını sunması istenirse `DEBATE_APP_HTML` değişkenine dosya yolu verilebilir.
 Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki Koltuk 1 / Koltuk 2 alanları) ve `DEBATE_IDENTITY` ile istediğiniz iki küçük harfli model kimliğini eşleştirebilirsiniz.
 
 ## Bilinen sınırlar

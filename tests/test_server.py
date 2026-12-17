@@ -588,15 +588,17 @@ def test_doctor_izin_listesi_kayitli_ajan_araclariyla_ayni():
     assert ajan == set(db.SABLONLAR)
 
 
-def test_surum_her_yerde_ayni():
+def test_surum_her_yerde_ayni(monkeypatch):
     import tomllib
     from pathlib import Path
+    from masa import mcp_app
 
+    monkeypatch.delenv("DEBATE_APP_HTML", raising=False)
     kok = Path(__file__).parent.parent
     surum = tomllib.loads((kok / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     eklenti = json.loads((kok / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert eklenti["version"] == surum
-    assert f'version: "{surum}"' in (kok / "masa" / "web" / "mcp_bridge.js").read_text(encoding="utf-8")
+    assert f"window.__MASA_VERSION__ = {json.dumps(surum)};" in mcp_app.mcp_app_html()
 
 
 @pytest.mark.parametrize("deger", ["1", "true", "TRUE", " yes ", "Yes"])

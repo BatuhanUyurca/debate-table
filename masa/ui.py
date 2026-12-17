@@ -17,6 +17,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import db
 
@@ -52,6 +53,7 @@ def _metin_listesi_dogrula(deger: Any, alan: str) -> list[str] | None:
 
 class Isleyici(BaseHTTPRequestHandler):
     server: Sunucu
+    timeout = 10  # yavaş veya kopuk istemci iş parçacığını sonsuza dek kilitlemesin
 
     def log_message(self, format: str, *args: Any) -> None:  # konsolu kirletme
         pass
@@ -95,7 +97,7 @@ class Isleyici(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._json(403, {"error": "Invalid host"})
         self.server.istek_geldi.set()
-        yol = self.path.split("?")[0]
+        yol = urlsplit(self.path).path
         try:
             if yol in STATIK:
                 ad, tur = STATIK[yol]
@@ -129,7 +131,7 @@ class Isleyici(BaseHTTPRequestHandler):
             veri = json.loads(self.rfile.read(uzunluk) or b"{}")
             if not isinstance(veri, dict):
                 return self._json(400, {"error": "Expected a JSON object"})
-            yol = self.path
+            yol = urlsplit(self.path).path
             if yol == "/api/debates":
                 ham_tur = veri.get("max_rounds")
                 if ham_tur is None:
@@ -201,6 +203,8 @@ class Isleyici(BaseHTTPRequestHandler):
             else:
                 db.kapat(did)
             self._json(200, {"ok": True})
+        except RecursionError:
+            self._json(400, {"error": "JSON payload is too deeply nested"})
         except (db.MasaHatasi, ValueError, TypeError) as e:
             self._json(400, {"error": str(e)})
         except sqlite3.Error:

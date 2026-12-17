@@ -1,7 +1,7 @@
 [project]
 name = "debate-table"
 version = "0.5.2"
-description = "Blind-proposal debate table for Claude and Gemini, moderated by the user"
+description = "Blind-proposal debate table for two AI agents (Claude and Gemini by default), moderated by the user"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

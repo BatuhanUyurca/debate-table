@@ -16,6 +16,7 @@ import argparse
 from collections.abc import Callable
 from importlib import metadata, util as importlib_util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -532,6 +533,13 @@ def doktor() -> tuple[bool, str]:
 
 
 def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, aralik: float = 1.0) -> dict:
+    if (
+        isinstance(en_fazla, bool)
+        or not isinstance(en_fazla, (int, float))
+        or not math.isfinite(en_fazla)
+        or en_fazla < 0
+    ):
+        raise db.MasaHatasi("max_wait must be a finite non-negative number.")
     bitis = time.monotonic() + en_fazla
     son_nabiz: float | None = None
     while True:

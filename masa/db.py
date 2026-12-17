@@ -924,10 +924,6 @@ def sil(debate_id: int, *, yol=None) -> None:
             raise MasaHatasi("Active debate: close it before deleting.")
         for tablo in ("messages", "presence", "debates"):
             conn.execute(f"DELETE FROM {tablo} WHERE {'id' if tablo == 'debates' else 'debate_id'} = ?", (debate_id,))
-        # Numaralar sonsuza büyümesin: sayaç kalan en büyük numaraya iner, sondan silinenler yeniden kullanılır.
-        conn.execute(
-            "UPDATE sqlite_sequence SET seq = (SELECT COALESCE(MAX(id), 0) FROM debates) WHERE name = 'debates'"
-        )
 
 
 # --- Kullanıcı görünümü (UI) ------------------------------------------------------

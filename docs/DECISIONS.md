@@ -31,7 +31,7 @@ The goal is **to tell the right idea apart**, not to build an agent army. Models
 
 - **Several debates can be active.** An agent waits on one debate at a time. A command without an id picks the only active debate; if there are several, it lists them instead of guessing.
 - **Any two seats.** Each debate stores two distinct seat ids (default `claude` and `gemini`). They must match `^[a-z][a-z0-9_-]{0,31}$` and cannot be `user`, `moderator`, `all` or `system`. Only participants can read or write a debate through the agent commands.
-- **Only finished debates can be deleted**, after a confirmation, and the delete is permanent. Numbers deleted from the end are reused; gaps in the middle are not filled.
+- **Only finished debates can be deleted**, after a confirmation, and the delete is permanent. Deleted debate numbers are never reused.
 - **A database from a newer version is refused**, not opened silently.
 
 ## UI

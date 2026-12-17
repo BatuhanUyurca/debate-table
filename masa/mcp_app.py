@@ -7,6 +7,7 @@ Claude Desktop / web içinde harici HTTP sunucusu olmadan yerel olarak sunar.
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib import metadata
 from importlib.resources import files
 import json
 import os
@@ -52,6 +53,13 @@ def _guvenli_gom(metin: str, kapatma_etiketi: str) -> str:
     )
 
 
+def _paket_surumu() -> str:
+    try:
+        return metadata.version("debate-table")
+    except metadata.PackageNotFoundError:
+        return "0.0.0"
+
+
 def _paket_metni_oku(ad: str, *, zorunlu: bool = True) -> str:
     kaynak = files("masa") / "web" / ad
     try:
@@ -80,7 +88,11 @@ def mcp_app_html() -> str:
 
     betik_bloklari: list[str] = []
     if kopru_js.strip():
-        betik_bloklari.append(f"<script>\n{kopru_js}\n</script>")
+        surum_satiri = _guvenli_gom(
+            f"window.__MASA_VERSION__ = {json.dumps(_paket_surumu())};",
+            "script",
+        )
+        betik_bloklari.append(f"<script>\n{surum_satiri}\n{kopru_js}\n</script>")
     betik_bloklari.append(f"<script>\n{uygulama_js}\n</script>")
     gomulu_betikler = "\n".join(betik_bloklari)
 

@@ -756,3 +756,22 @@ def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
         f'DEBATE_IDENTITY = "user"\n'
     )
     assert "[WARN] Codex CLI MCP: DEBATE_IDENTITY:" in doktor()
+
+
+def test_bekle_gecersiz_max_wait_reddedilir(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "m.db"
+    monkeypatch.setenv("DEBATE_DB", str(db_path))
+    did = db.tartisma_ac("konu", yol=db_path)
+    db.oneri_gonder(did, "claude", 0, ONERI, yol=db_path)
+
+    for gecersiz in (float("nan"), float("inf"), float("-inf"), -1, -0.01, True, False):
+        with pytest.raises(db.MasaHatasi, match="max_wait"):
+            cli.bekle(did, "claude", 0, en_fazla=gecersiz, aralik=0.05)
+
+    for arg in ("NaN", "inf", "-inf", "-1"):
+        assert cli.main(["wait", str(did), "--identity", "claude", f"--max-wait={arg}"]) == 1
+        hata = json.loads(capsys.readouterr().out)["error"]
+        assert "max_wait" in hata
+
+    # 0 geçerlidir: beklemeden hemen zaman aşımı döner.
+    assert cli.bekle(did, "claude", 0, en_fazla=0, aralik=0.05)["state"] == "timeout"

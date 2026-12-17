@@ -220,7 +220,7 @@ def test_sil_yalnizca_bitmis_tartismayi_siler(yol):
         db.kullanici_gorunumu(did, yol=yol)
 
 
-def test_silinince_numara_sayaci_geri_iner(yol):
+def test_silinince_numara_yeniden_kullanilmaz(yol):
     ids = [db.tartisma_ac(f"konu {i}", yol=yol) for i in range(3)]
     assert ids == [1, 2, 3]
     for did in ids:
@@ -230,11 +230,11 @@ def test_silinince_numara_sayaci_geri_iner(yol):
     db.kapat(4, yol=yol)
     db.sil(4, yol=yol)
     db.sil(3, yol=yol)
-    assert db.tartisma_ac("sondan silindi", yol=yol) == 2
-    db.kapat(2, yol=yol)
+    assert db.tartisma_ac("sondan silindi", yol=yol) == 5  # sondan silinen de yeniden kullanılmaz
+    db.kapat(5, yol=yol)
     db.sil(1, yol=yol)
-    db.sil(2, yol=yol)
-    assert db.tartisma_ac("hepsi silindi", yol=yol) == 1
+    db.sil(5, yol=yol)
+    assert db.tartisma_ac("hepsi silindi", yol=yol) == 6  # tümü silinse de sayaç geri inmez
 
 
 def test_kaynak_dogrulamasi(yol):
@@ -425,9 +425,9 @@ def test_yetim_presence_engellenir_ve_silinen_idye_sizmaz(yol):
     with pytest.raises(db.MasaHatasi, match="Debate not found"):
         db.nabiz(did, "claude", yol=yol)
 
-    # Aynı ID yeniden kullanıldığında eski heartbeat sızmamalı.
+    # Yeni tartışma silinen ID'yi yeniden kullanmaz ve eski heartbeat sızmaz.
     did2 = db.tartisma_ac("yeni", yol=yol)
-    assert did2 == did
+    assert did2 == did + 1
     assert db.kullanici_gorunumu(did2, yol=yol)["agents"]["claude"]["heartbeat_at"] is None
 
 

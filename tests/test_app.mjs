@@ -10,6 +10,8 @@ const APP_PATH = path.join(ROOT, "masa", "web", "app.js");
 const APP_SRC = fs.readFileSync(APP_PATH, "utf8");
 const BRIDGE_PATH = path.join(ROOT, "masa", "web", "mcp_bridge.js");
 const BRIDGE_SRC = fs.readFileSync(BRIDGE_PATH, "utf8");
+const INDEX_PATH = path.join(ROOT, "masa", "web", "index.html");
+const INDEX_SRC = fs.readFileSync(INDEX_PATH, "utf8");
 
 class SahteEleman {
   constructor(tag) {
@@ -935,6 +937,11 @@ test("app.js api() window.__MASA_TRANSPORT__ varsa ona devreder", async () => {
   await assert.rejects(() => transportApp.api("/api/hata"), /bridge error/);
 });
 
+test("index.html varsayilan olarak Ingilizce lang ve title kullanir", () => {
+  assert.match(INDEX_SRC, /<html\s+lang="en">/);
+  assert.match(INDEX_SRC, /<title>Debate Table<\/title>/);
+});
+
 test("mcp_bridge.js guvenlik taramasi: yasakli DOM/eval cagrisi yok", () => {
   const yorumsuz = BRIDGE_SRC.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(yorumsuz, /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b/);
@@ -943,7 +950,11 @@ test("mcp_bridge.js guvenlik taramasi: yasakli DOM/eval cagrisi yok", () => {
 
 test("mcp_bridge.js SEP-1865 el sikisma, ping, host-context-changed ve tool-result secimi", async () => {
   const bridge = yukleKopru();
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.uygulamaBilgisi({}))), { name: "Debate Table", version: "0.0.0" });
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.uygulamaBilgisi({ __MASA_VERSION__: " 1.2.3 " }))), { name: "Debate Table", version: "1.2.3" });
+
   const { win, doc, gidenler, cssDegiskenler, hosttanGonder } = sahteHostOrtam();
+  win.__MASA_VERSION__ = "1.2.3";
   const secilenler = [];
   win.__MASA_APP__ = { secDebate: (id) => secilenler.push(id) };
 
@@ -956,7 +967,7 @@ test("mcp_bridge.js SEP-1865 el sikisma, ping, host-context-changed ve tool-resu
     assert.equal(gidenler[0].jsonrpc, "2.0");
     assert.equal(gidenler[0].method, "ui/initialize");
     assert.equal(gidenler[0].params.protocolVersion, "2026-01-26");
-    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "0.5.2" });
+    assert.deepEqual(JSON.parse(JSON.stringify(gidenler[0].params.appInfo)), { name: "Debate Table", version: "1.2.3" });
 
     // Host initialize yaniti + hostContext doner
     hosttanGonder({

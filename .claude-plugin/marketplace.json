@@ -5,7 +5,7 @@
     {
       "name": "debate-table",
       "source": "./",
-      "description": "Blind-proposal debate table for Claude and Gemini, moderated by the user."
+      "description": "Blind-proposal debate table for two AI agents (Claude and Gemini by default), moderated by the user."
     }
   ]
 }

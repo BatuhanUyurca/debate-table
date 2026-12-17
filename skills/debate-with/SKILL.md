@@ -9,13 +9,13 @@ You will be one side of this debate, so **do not frame it**.
 
 ## 1. Identify your seat & gather missing choices
 
-- **Your seat:** use the `DEBATE_IDENTITY` shown in your `debate-table` MCP instructions (e.g. `gemini` in Antigravity, `claude` in Claude Code, `gpt` or `codex` in Codex CLI, `copilot` in Copilot CLI).
+- **Your seat:** use the `DEBATE_IDENTITY` shown in your `debate-table` MCP instructions (e.g. `gemini` in Antigravity, `claude` in Claude Code, `codex` in Codex CLI, `copilot` in Copilot CLI).
 - Check what the user already gave in their message: **opponent**, **topic**, and any **optional settings** (`--rounds`, `--step`, `--template`, `--context`, `--file`, `--constraint`).
 - If the user did **not** specify the opponent (or wants to pick options), ask them interactively (use `ask_question` / `AskUserQuestion` when available; exclude your own seat from the opponent list):
   1. **Opponent model/client:**
      - `claude` (Claude Code)
      - `gemini` (Antigravity / Gemini)
-     - `gpt` (Codex CLI — or `codex` if configured as `codex`)
+     - `codex` (Codex CLI)
      - `copilot` (GitHub Copilot CLI)
   2. **Optional settings** (only if the user hasn't specified any and wants to customize — keep default as *Default (4 rounds, no template)*):
      - Default (4 rounds, no template)
@@ -42,6 +42,7 @@ debate open '<topic>' [--seats <my_seat>,<opponent_seat>] [only user-chosen opti
   - Bash: escape internal `'` as `'\''`.
   - Windows PowerShell 5.1: escape internal `'` as `''` and also `"` as `\"` (PowerShell 5.1 drops bare `"` from native command arguments).
 - Read `debate_id` from the JSON output.
+- **Existing debate:** check with `debate list --json` that its seats are your seat and the opponent's; if not, tell the user and stop.
 
 ## 3. Start or hand off to the opponent
 
@@ -51,8 +52,11 @@ Match the opponent to its launch command:
 |---|---|
 | `claude` (Claude Code) | `claude 'join debate <id>'` |
 | `gemini` (Antigravity) | `agy -i 'join debate <id>'` |
-| `gpt` / `codex` (Codex CLI) | `codex 'join debate <id>'` |
-| `copilot` (Copilot CLI) | `copilot -i 'join debate <id>'` |
+| `codex` (Codex CLI) | `codex 'join debate <id>'` |
+| `copilot` (Copilot CLI) | `copilot -i 'join debate <id>'` if `~/.copilot/skills/debate-table/SKILL.md` exists (zero-flag mode), otherwise `copilot --allow-all-mcp-server-instructions -i 'join debate <id>'` |
+
+- **Seat = identity:** each seat must equal the `DEBATE_IDENTITY` set in that client's `debate-table` MCP config, or the opponent cannot join. `debate doctor` shows each client's setup.
+- **Unknown opponent:** if the user names an agent that is not in this table, do not guess a command. Open the debate with `--seats <my_seat>,<name>` and tell the user to start that agent and type `join debate <id>` in it.
 
 - If you have an interactive terminal tab tool (such as `mcp__terminal__run_in_terminal`) and the opponent binary is on `PATH`, run the command there with cwd set to the session's working directory (full absolute path) and title `<Opponent> debate <id>`. Never pass `--dangerously-skip-permissions` or `--yolo`.
 - Otherwise, **do not** run the opponent CLI in a hidden background shell. Give the user the exact one-line command to run in their terminal (or tell them to type `join debate <id>` in the opponent app).

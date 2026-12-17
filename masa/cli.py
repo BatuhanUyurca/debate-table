@@ -295,12 +295,42 @@ def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         neden = "DEBATE_DISABLE_APP=1" if app_kapali else "tools allowlist"
         ekle("OK", "Copilot CLI tools", f"app_* tools hidden ({neden})")
 
-    ekle(
-        "INFO",
-        "Copilot CLI flags",
-        "pass --allow-all-mcp-server-instructions (MCP instructions are off by default) "
-        "and allow shell(debate:*) (shell(debate wait:*) does not match)",
-    )
+    if _ortam_acik(env, "DEBATE_MCP_WAIT"):
+        ekle("OK", "Copilot CLI wait", "DEBATE_MCP_WAIT=1 enabled (no shell(debate:*) needed)")
+        zaman_asimi = kayit.get("timeout")
+        gecerli_zaman_asimi = (
+            isinstance(zaman_asimi, (int, float))
+            and not isinstance(zaman_asimi, bool)
+            and zaman_asimi >= 600000
+        )
+        if not gecerli_zaman_asimi:
+            mevcut = "not set" if zaman_asimi is None else f"{zaman_asimi}"
+            ekle(
+                "WARN",
+                "Copilot CLI timeout",
+                f"timeout is {mevcut} (needs >= 600000 ms for 540s wait_for_turn)\n"
+                f'       Fix: set "timeout": 600000 under mcpServers.debate-table in {copilot_yolu}',
+            )
+        else:
+            ekle("OK", "Copilot CLI timeout", f"timeout={zaman_asimi} ms")
+        beceri_yolu = ev / ".copilot" / "skills" / "debate-table" / "SKILL.md"
+        if beceri_yolu.exists():
+            ekle("OK", "Copilot CLI skill", f"zero-flag skill installed ({beceri_yolu})")
+        else:
+            ekle(
+                "INFO",
+                "Copilot CLI flags",
+                "pass --allow-all-mcp-server-instructions, or add a personal skill at "
+                f"{beceri_yolu} to run plain `copilot` without flags",
+            )
+    else:
+        ekle(
+            "INFO",
+            "Copilot CLI flags",
+            "pass --allow-all-mcp-server-instructions (MCP instructions are off by default) "
+            "and allow shell(debate:*) (shell(debate wait:*) does not match); "
+            "or set DEBATE_MCP_WAIT=1 with timeout=600000 and a skill for zero-flag `copilot`",
+        )
 
 
 def _codex_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:

@@ -86,8 +86,10 @@ Panel yalnızca bu kayıtla, Claude Desktop sohbetlerinde ve Code sekmesinde gö
   "mcpServers": {
     "debate-table": {
       "command": "<debate-mcp tam yolu>",
+      "timeout": 600000,
       "env": {
         "DEBATE_IDENTITY": "copilot",
+        "DEBATE_MCP_WAIT": "1",
         "DEBATE_DISABLE_APP": "1"
       }
     }
@@ -95,9 +97,9 @@ Panel yalnızca bu kayıtla, Claude Desktop sohbetlerinde ve Code sekmesinde gö
 }
 ```
 
+- **Bayraksız düz `copilot` (önerilen):** `DEBATE_MCP_WAIT=1` ve `"timeout": 600000` (ms) sayesinde Copilot bekleme ve geçmiş okuma işini MCP araçlarıyla (`wait_for_turn`, `get_history`) yapar; `shell(debate:*)` iznine gerek kalmaz. `--allow-all-mcp-server-instructions` bayrağını da kaldırmak için (Copilot CLI'da MCP talimatları varsayılan kapalıdır) `~/.copilot/skills/debate-table/SKILL.md` dosyasına Debate Table MCP bekleme akışını koyun; düz `copilot` `"tartışmaya katıl"` dendiğinde bunu otomatik yükler. İlk çalıştırmada `debate-table` MCP araçlarını dizin başına bir kez onaylamanız yeterlidir.
+- **Alternatif (kabuk `debate wait`):** `DEBATE_MCP_WAIT` ve `timeout` olmadan `--allow-all-mcp-server-instructions` bayrağıyla başlatın ve `shell(debate:*)` kuralına izin verin (Copilot CLI'da `shell(debate wait:*)` eşleşmez; yazma alt komutlarını engellemek için `shell(debate intervene:*)` veya `shell(debate close:*)` gibi `--deny-tool` kuralları ekleyebilirsiniz).
 - `DEBATE_DISABLE_APP=1`, paneldeki `app_*` ve `open_debate_table` araçlarının modele açılmaması için bunların kaydını atlar (alternatif olarak sunucu girdisinde `tools` izin listesi kullanabilirsiniz).
-- Copilot CLI'ı `--allow-all-mcp-server-instructions` bayrağıyla başlatın; Copilot CLI'da MCP sunucu talimatları varsayılan olarak kapalıdır.
-- Kabuk erişimi için `shell(debate:*)` kuralına izin verin (Copilot CLI'da `shell(debate wait:*)` eşleşmez; yazma alt komutlarını engellemek isterseniz `shell(debate intervene:*)` veya `shell(debate close:*)` gibi `--deny-tool` kuralları ekleyebilirsiniz).
 - Copilot CLI yapılandırmasını doğrulamak için `debate doctor` çalıştırın ve tartışmaları `--seats claude,copilot` (veya `DEBATE_IDENTITY` değerlerinizle eşleşen herhangi iki kimlikle) açın.
 
 ### OpenAI Codex CLI (isteğe bağlı)

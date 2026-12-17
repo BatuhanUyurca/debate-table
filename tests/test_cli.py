@@ -613,6 +613,48 @@ def test_cli_doctor_copilot_cli(tmp_path, monkeypatch, capsys):
     yaz({"mcpServers": {"debate-table": {"command": sys.executable, "env": {"DEBATE_IDENTITY": "user"}}}})
     assert "[WARN] Copilot CLI MCP: DEBATE_IDENTITY:" in doktor()
 
+    # Zero-flag MCP-wait modu: timeout eksik/düşük uyarısı, geçerli timeout + skill OK
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+            }
+        }
+    })
+    cikti = doktor()
+    assert "[OK] Copilot CLI wait: DEBATE_MCP_WAIT=1 enabled" in cikti
+    assert "[WARN] Copilot CLI timeout: timeout is not set" in cikti
+    assert "[INFO] Copilot CLI flags:" in cikti
+
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "timeout": 180000,
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+            }
+        }
+    })
+    assert "[WARN] Copilot CLI timeout: timeout is 180000" in doktor()
+
+    yaz({
+        "mcpServers": {
+            "debate-table": {
+                "command": sys.executable,
+                "timeout": 600000,
+                "env": {"DEBATE_IDENTITY": "copilot", "DEBATE_DISABLE_APP": "1", "DEBATE_MCP_WAIT": "1"},
+            }
+        }
+    })
+    beceri_yolu = tmp_path / "ev" / ".copilot" / "skills" / "debate-table" / "SKILL.md"
+    beceri_yolu.parent.mkdir(parents=True, exist_ok=True)
+    beceri_yolu.write_text("---\nname: debate-table\n---\n", encoding="utf-8")
+    cikti = doktor()
+    assert "[OK] Copilot CLI timeout: timeout=600000 ms" in cikti
+    assert "[OK] Copilot CLI skill: zero-flag skill installed" in cikti
+    assert "[INFO] Copilot CLI flags:" not in cikti
+
 
 def test_cli_doctor_codex_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DEBATE_DB", str(tmp_path / "m.db"))

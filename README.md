@@ -86,8 +86,10 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
   "mcpServers": {
     "debate-table": {
       "command": "<absolute path to debate-mcp>",
+      "timeout": 600000,
       "env": {
         "DEBATE_IDENTITY": "copilot",
+        "DEBATE_MCP_WAIT": "1",
         "DEBATE_DISABLE_APP": "1"
       }
     }
@@ -95,9 +97,9 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
 }
 ```
 
+- **Zero-flag `copilot` (recommended):** `DEBATE_MCP_WAIT=1` with `"timeout": 600000` (ms) lets Copilot wait and read history via MCP tools (`wait_for_turn` and `get_history`), so no `shell(debate:*)` permission is needed. To also skip `--allow-all-mcp-server-instructions` (MCP instructions are off by default in Copilot CLI), add a personal skill at `~/.copilot/skills/debate-table/SKILL.md` with the Debate Table MCP-wait flow; plain `copilot` auto-loads it on `"join the debate"`. Approve the `debate-table` MCP tools once per directory when prompted.
+- **Alternative (shell `debate wait`):** omit `DEBATE_MCP_WAIT` and `timeout`, launch with `--allow-all-mcp-server-instructions`, and allow `shell(debate:*)` (`shell(debate wait:*)` does not match in Copilot CLI; you can block write subcommands with `--deny-tool` rules such as `shell(debate intervene:*)` or `shell(debate close:*)`).
 - `DEBATE_DISABLE_APP=1` skips registering the panel's `app_*` and `open_debate_table` tools so they are not exposed to the model (alternatively, restrict them with a `tools` allowlist in the server entry).
-- Start Copilot CLI with `--allow-all-mcp-server-instructions`; MCP server instructions are off by default in Copilot CLI.
-- Allow shell access with `shell(debate:*)` (`shell(debate wait:*)` does not match in Copilot CLI; if you want to block write subcommands, add `--deny-tool` rules such as `shell(debate intervene:*)` or `shell(debate close:*)`).
 - Run `debate doctor` to verify the Copilot CLI setup, and open debates with `--seats claude,copilot` (or any two identities matching your `DEBATE_IDENTITY` values).
 
 ### OpenAI Codex CLI (optional)

@@ -138,7 +138,13 @@ DEBATE_MCP_WAIT = "1"
 
 ### Update or uninstall
 
-On Windows, running `debate-mcp` and `debate ui` processes lock the installed files. Stop `debate ui` and close your Claude Code, Claude Desktop and Antigravity sessions first, then run the commands in a separate terminal.
+On Windows, running `debate-mcp` and `debate ui` processes lock the installed files. Stop `debate ui`, close your Claude Code, Antigravity, Codex and Copilot CLI sessions, and quit the Claude, Antigravity and Codex desktop apps completely (including the system tray icon). Then run the commands in a separate terminal window, not in a terminal inside one of these apps.
+
+If the update stops with `Access is denied (os error 5)`, a process was still running and the install may be left incomplete, so `debate` can fail with `No module named 'masa'`. Your debates are not affected. Quit the apps above and reinstall:
+
+```
+uv tool install --force git+https://github.com/BatuhanUyurca/debate-table
+```
 
 Update:
 

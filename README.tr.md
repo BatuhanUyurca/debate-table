@@ -138,7 +138,13 @@ DEBATE_MCP_WAIT = "1"
 
 ### Güncelleme ve kaldırma
 
-Windows'ta çalışan `debate-mcp` ve `debate ui` süreçleri kurulu dosyaları kilitler. Önce `debate ui`'ı durdurun, Claude Code, Claude Desktop ve Antigravity oturumlarını kapatın; sonra komutları ayrı bir terminalde çalıştırın.
+Windows'ta çalışan `debate-mcp` ve `debate ui` süreçleri kurulu dosyaları kilitler. Önce `debate ui`'ı durdurun, Claude Code, Antigravity, Codex ve Copilot CLI oturumlarını kapatın, Claude, Antigravity ve Codex masaüstü uygulamalarından tamamen çıkın (sistem tepsisindeki simge dahil). Sonra komutları bu uygulamaların içindeki terminalde değil, ayrı bir terminal penceresinde çalıştırın.
+
+Güncelleme `Erişim engellendi. (os error 5)` hatasıyla durursa bir süreç hâlâ çalışıyordur ve kurulum yarıda kalmış olabilir; bu durumda `debate`, `No module named 'masa'` hatası verebilir. Tartışmalarınız bundan etkilenmez. Yukarıdaki uygulamalardan çıkıp yeniden kurun:
+
+```
+uv tool install --force git+https://github.com/BatuhanUyurca/debate-table
+```
 
 Güncelleme:
 

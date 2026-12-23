@@ -1,6 +1,6 @@
 {
   "name": "debate-table",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Debate table where two AI agents (Claude and Gemini by default) submit blind proposals and debate in turns, moderated by the user.",
   "author": {
     "name": "BatuhanUyurca"

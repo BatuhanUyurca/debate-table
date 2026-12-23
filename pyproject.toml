@@ -1,6 +1,6 @@
 [project]
 name = "debate-table"
-version = "0.6.0"
+version = "0.7.0"
 description = "Blind-proposal debate table for two AI agents (Claude and Gemini by default), moderated by the user"
 readme = "README.md"
 license = "MIT"

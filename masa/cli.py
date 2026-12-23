@@ -5,6 +5,7 @@ Kullanıcı için: debate ui | debate open "topic" [--seats a,b] [--context ...]
                 debate intervene [id] question|objection|constraint "text" [--reply-to N]
                 debate pause|resume|close [id] | debate delete id | debate active | debate list
                 debate export id [--format md|json|adr] [-o path] | debate doctor | debate --version
+                debate setup [claude|antigravity|codex] [--allow]
 
 `debate wait` arka planda çalıştırılmak içindir: sıra gelince ya da moderatör yazınca JSON basıp
 sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
@@ -22,6 +23,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 import tomllib
@@ -214,22 +216,46 @@ def _panel_denetle(ekle: Callable[[str, str, str], None], ad: str, env: dict[str
     _eski_app_ayari(ekle, ad, env, yol)
 
 
+def _antigravity_ayarlari(ev: Path) -> list[tuple[Path, tuple[str, ...], tuple[str, ...]]]:
+    """(dosya, ayar kökü, izin yolu): uygulama ve CLI ayrı dosya kullanır."""
+    gemini = ev / ".gemini"
+    return [
+        (gemini / "config" / "config.json", ("userSettings",), ("userSettings", "globalPermissionGrants")),
+        (gemini / "antigravity-cli" / "settings.json", (), ("permissions",)),
+    ]
+
+
+def _izin_listesi(veri: dict[str, Any], izin_yolu: tuple[str, ...]) -> list[str]:
+    ham = _alt_nesne(veri, *izin_yolu).get("allow")
+    return [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
+
+
+def _antigravity_eksikleri(veri: dict[str, Any], kok: tuple[str, ...], izin_yolu: tuple[str, ...]) -> list[str]:
+    """Tartışma için gereken ama ayarda bulunmayan izin kuralları."""
+    izinler = _izin_listesi(veri, izin_yolu)
+    eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
+    # Ajanın yapabildiği her eylem aynı adlı bir MCP aracıdır.
+    eksik += [f"mcp(debate-table/{arac})" for arac in db.SABLONLAR if not _mcp_izni_var(izinler, arac)]
+    klasor = db.db_yolu().resolve().parent
+    if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
+        eksik.append(f"write_file({klasor.as_posix()})")
+    return eksik
+
+
 def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
     """Antigravity MCP kaydı, komut izinleri ve terminal sandbox ayarlarını denetler."""
     gemini = ev / ".gemini"
     mcp_yolu = gemini / "config" / "mcp_config.json"
-    ayarlar = [
-        (gemini / "config" / "config.json", ("userSettings",), ("userSettings", "globalPermissionGrants")),
-        (gemini / "antigravity-cli" / "settings.json", (), ("permissions",)),
-    ]
+    ayarlar = _antigravity_ayarlari(ev)
     if not mcp_yolu.exists() and not any(yol.exists() for yol, _, _ in ayarlar):
         ekle("INFO", "Antigravity", "not found (skipped)")
         return
+    kur_komutu = "debate setup antigravity"
     ekle_komutu = "agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>"
     try:
         kayit = _alt_nesne(_json_oku(mcp_yolu), "mcpServers", "debate-table") if mcp_yolu.exists() else {}
         if not kayit:
-            ekle("WARN", "Antigravity MCP", f"debate-table is not configured\n       Fix: {ekle_komutu}")
+            ekle("WARN", "Antigravity MCP", f"debate-table is not configured\n       Fix: {kur_komutu}")
         elif kayit.get("disabled"):
             ekle("WARN", "Antigravity MCP", f"debate-table is disabled\n       Fix: enable it in {mcp_yolu}")
         elif not shutil.which(str(kayit.get("command") or "")):
@@ -254,18 +280,13 @@ def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> Non
         except (OSError, ValueError) as e:
             ekle("WARN", ad, f"cannot read {yol}: {e}")
             continue
-        ham = _alt_nesne(veri, *izin_yolu).get("allow")
-        izinler = [x for x in ham if isinstance(x, str)] if isinstance(ham, list) else []
-        eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
-        # Ajanın yapabildiği her eylem aynı adlı bir MCP aracıdır.
-        eksik += [f"mcp(debate-table/{arac})" for arac in db.SABLONLAR if not _mcp_izni_var(izinler, arac)]
-        if _alt_nesne(veri, *kok).get("enableTerminalSandbox") is True and not _yazma_izni_var(izinler, klasor):
-            eksik.append(f"write_file({klasor.as_posix()})")
+        eksik = _antigravity_eksikleri(veri, kok, izin_yolu)
+        if any(k.startswith("write_file(") for k in eksik):
             ekle("WARN", f"{ad} sandbox", f"terminal sandbox is on and may block {klasor} (\"unable to open database file\")")
         if eksik:
             anahtar = ".".join((*izin_yolu, "allow"))
             ekle("WARN", f"{ad} permissions", f"missing allow rules; the agent may ask for approval or fail\n"
-                 f"       Fix: add to {anahtar} in {yol}:" + "".join(f"\n         {x}" for x in eksik))
+                 f"       Fix: debate setup antigravity --allow, or add to {anahtar} in {yol}:" + "".join(f"\n         {x}" for x in eksik))
         else:
             ekle("OK", f"{ad} permissions", "debate commands and MCP tools allowed")
 
@@ -540,6 +561,239 @@ def doktor() -> tuple[bool, str]:
     return saglikli, "\n".join(satirlar)
 
 
+def _mcp_komutu() -> str:
+    """debate-mcp'nin tam yolu: önce PATH, yoksa bu kurulumun kendi klasörü."""
+    yol = shutil.which("debate-mcp") or shutil.which("debate-mcp", path=str(Path(sys.executable).parent))
+    if not yol:
+        raise db.MasaHatasi("debate-mcp not found. Reinstall debate-table with uv tool install.")
+    # Sembolik bağ çözülmez: uv'nin bin klasöründeki bağ güncellemelerde sabit kalır.
+    return os.path.abspath(yol)
+
+
+def _antigravity_kaydi(ham: bytes, komut: str) -> bytes | None:
+    """mcp_config.json'un yeni içeriği; debate-table zaten kayıtlıysa None."""
+    metin = ham.decode("utf-8-sig")
+    veri = json.loads(metin) if metin.strip() else {}
+    if not isinstance(veri, dict) or not isinstance(veri.setdefault("mcpServers", {}), dict):
+        raise ValueError("expected a JSON object with an mcpServers object")
+    if "debate-table" in veri["mcpServers"]:
+        return None
+    veri["mcpServers"]["debate-table"] = {"command": komut, "env": {"DEBATE_IDENTITY": "gemini"}}
+    return (json.dumps(veri, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _toml_ekle(metin: str, blok: str) -> bytes:
+    yeni = (metin.rstrip() + "\n\n" if metin.strip() else "") + blok
+    tomllib.loads(yeni)  # üst tablo satır içi yazılmışsa ekleme geçersizdir; bozuk dosya yazılmaz
+    return yeni.encode("utf-8")
+
+
+def _codex_kaydi(ham: bytes, komut: str) -> bytes | None:
+    """config.toml'un yeni içeriği; debate-table zaten kayıtlıysa None. Yorumlar korunsun diye sona eklenir."""
+    metin = ham.decode("utf-8-sig")
+    if "debate-table" in _alt_nesne(tomllib.loads(metin), "mcp_servers"):
+        return None
+    return _toml_ekle(
+        metin,
+        "[mcp_servers.debate-table]\n"
+        f"command = {json.dumps(komut, ensure_ascii=False)}\n"
+        "tool_timeout_sec = 600\n\n"
+        "[mcp_servers.debate-table.env]\n"
+        'DEBATE_IDENTITY = "codex"\n'
+        'DEBATE_MCP_WAIT = "1"\n',
+    )
+
+
+def _codex_eksikleri(ham: bytes) -> list[str]:
+    """Onay ayarı olmayan araçlar. Kullanıcının araç için seçtiği ayar (ör. prompt) eksik sayılmaz.
+    Bekleme ve geçmiş araçları salt okunur işaretlidir, onay kuralı gerektirmez."""
+    araclar = _alt_nesne(tomllib.loads(ham.decode("utf-8-sig")), "mcp_servers", "debate-table", "tools")
+    return [arac for arac in db.SABLONLAR if arac not in araclar]
+
+
+def _codex_izin_ekle(ham: bytes, araclar: list[str]) -> bytes:
+    return _toml_ekle(
+        ham.decode("utf-8-sig"),
+        "\n".join(f'[mcp_servers.debate-table.tools.{arac}]\napproval_mode = "approve"\n' for arac in araclar),
+    )
+
+
+ISTEMCILER = {
+    "antigravity": ((".gemini", "config", "mcp_config.json"), _antigravity_kaydi),
+    "codex": ((".codex", "config.toml"), _codex_kaydi),
+}
+
+
+def _claude_eksikleri(veri: dict[str, Any]) -> list[str]:
+    kabuklar = ("Bash", "PowerShell") if sys.platform == "win32" else ("Bash",)
+    kurallar = [f"{k}(debate {komut}:*)" for k in kabuklar for komut in ("wait", "history")]
+    # Eklenti sunucusu ve isteğe bağlı Claude Desktop sunucusu
+    for sunucu in ("mcp__plugin_debate-table_debate-table", "mcp__debate-table"):
+        kurallar += [f"{sunucu}__{arac}" for arac in db.SABLONLAR]
+    izinler = _izin_listesi(veri, ("permissions",))
+    return [k for k in kurallar if k not in izinler]
+
+
+def _izin_ekle(veri: dict[str, Any], izin_yolu: tuple[str, ...], kurallar: list[str]) -> bytes:
+    """Kuralları allow listesine ekler; beklenmedik biçimde ValueError verir."""
+    hedef: Any = veri
+    for anahtar in izin_yolu:
+        hedef = hedef.setdefault(anahtar, {})
+        if not isinstance(hedef, dict):
+            raise ValueError(f"expected {anahtar} to be an object")
+    allow = hedef.setdefault("allow", [])
+    if not isinstance(allow, list):
+        raise ValueError("expected allow to be a list")
+    allow += kurallar
+    return (json.dumps(veri, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _yedekli_yaz(yol: Path, yeni: bytes) -> list[str]:
+    satirlar = []
+    if yol.exists():
+        yedek = yol.with_name(f"{yol.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+        shutil.copy2(yol, yedek)
+        satirlar.append(f"Backup: {yedek}")
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    yol.write_bytes(yeni)
+    return satirlar
+
+
+def _kural_satirlari(istemci: str, yol: Path, kurallar: list[str], uygula: bool) -> list[str]:
+    satirlar = [f"{'Allow rules added to' if uygula else 'Missing allow rules in'} {yol}:"]
+    satirlar += [f"  {k}" for k in kurallar]
+    if not uygula:
+        satirlar.append(f"To add them: debate setup {istemci} --allow")
+    return satirlar
+
+
+def _izin_kur(istemci: str, uygula: bool) -> tuple[list[str], list[tuple[Path, bytes]]]:
+    """Eksik izin kurallarını listeler; uygula ise yazılacak dosyaları da döner."""
+    ev = Path.home()
+    if istemci == "claude":
+        dosyalar = [(ev / ".claude" / "settings.json", (), ("permissions",))]
+    else:
+        dosyalar = [d for d in _antigravity_ayarlari(ev) if d[0].exists()]
+        if not dosyalar:
+            return ["No Antigravity settings file found. Open Antigravity once, then run this command again to set permissions."], []
+    satirlar: list[str] = []
+    yazilacak: list[tuple[Path, bytes]] = []
+    for yol, kok, izin_yolu in dosyalar:
+        try:
+            veri = _json_oku(yol) if yol.exists() else {}
+            eksik = _claude_eksikleri(veri) if istemci == "claude" else _antigravity_eksikleri(veri, kok, izin_yolu)
+            if not eksik:
+                satirlar.append(f"Allow rules are already in {yol}")
+                continue
+            if uygula:
+                yazilacak.append((yol, _izin_ekle(veri, izin_yolu, eksik)))
+        except ValueError as e:
+            raise db.MasaHatasi(f"Cannot update {yol}: {e}. No file was changed.") from e
+        satirlar += _kural_satirlari(istemci, yol, eksik, uygula)
+    return satirlar, yazilacak
+
+
+def _claude_eklentisi() -> list[str]:
+    """Eklenti kurulu değilse `claude plugin` komutlarıyla kurar."""
+    eklentiler = Path.home() / ".claude" / "plugins"
+
+    def kayitlar(ad: str) -> dict[str, Any]:
+        return _json_oku(eklentiler / ad) if (eklentiler / ad).exists() else {}
+
+    try:
+        if any(ad.startswith("debate-table@") for ad in _alt_nesne(kayitlar("installed_plugins.json"), "plugins")):
+            return ["Claude Code plugin is already installed."]
+        pazar_var = "debate-table" in kayitlar("known_marketplaces.json")
+    except ValueError as e:
+        raise db.MasaHatasi(f"Cannot read {eklentiler}: {e}. No file was changed.") from e
+    komutlar = [["plugin", "install", "debate-table@debate-table"]]
+    if not pazar_var:  # geliştiricinin yerel klasör kaydı GitHub kaydıyla değişmesin
+        komutlar.insert(0, ["plugin", "marketplace", "add", "BatuhanUyurca/debate-table"])
+    claude = shutil.which("claude")
+    if not claude:
+        elle = "\n".join(f"  claude {' '.join(k)}" for k in komutlar)
+        return [f"claude is not on PATH, so the plugin was not installed. Run these where it is available:\n{elle}"]
+    for komut in komutlar:
+        try:
+            sonuc = subprocess.run(
+                [claude, *komut], stdin=subprocess.DEVNULL, capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=180,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise db.MasaHatasi(f"claude {' '.join(komut)} timed out.") from e
+        if sonuc.returncode:
+            raise db.MasaHatasi(f"claude {' '.join(komut)} failed: {(sonuc.stderr or sonuc.stdout).strip()}")
+    return ["Installed the Claude Code plugin."]
+
+
+def _bulunan_istemciler() -> list[str]:
+    ev = Path.home()
+    gemini = ev / ".gemini"  # tek başına Gemini CLI'a da ait olabilir
+    izler = {
+        "claude": ("claude", [ev / ".claude"]),
+        "antigravity": ("agy", [gemini / "config", gemini / "antigravity-cli"]),
+        "codex": ("codex", [ev / ".codex"]),
+    }
+    return [ad for ad, (komut, klasorler) in izler.items() if shutil.which(komut) or any(k.is_dir() for k in klasorler)]
+
+
+def kur_hepsi(istemci: str | None, izin_ver: bool) -> tuple[bool, str]:
+    """Adı verilen istemciyi, ad yoksa bu bilgisayarda bulunanların hepsini kurar. Biri hata verse de diğerleri sürer."""
+    istemciler = [istemci] if istemci else _bulunan_istemciler()
+    if not istemciler:
+        raise db.MasaHatasi("No supported client found (Claude Code, Antigravity or Codex). Install one, then run debate setup again.")
+    tamam = True
+    bolumler = []
+    for ad in istemciler:
+        try:
+            metin = kur(ad, izin_ver)
+        except (db.MasaHatasi, OSError) as e:
+            tamam = False
+            metin = f"FAILED: {e}"
+        bolumler.append(f"== {ad} ==\n{metin}")
+    return tamam, "\n\n".join(bolumler)
+
+
+def kur(istemci: str, izin_ver: bool = False) -> str:
+    """debate-table'ı istemcinin MCP ayarına ekler. İzin kurallarını yalnızca izin_ver ile yazar."""
+    satirlar: list[str] = []
+    yazilacak: list[tuple[Path, bytes]] = []
+    if istemci in ISTEMCILER:  # Claude Code'da sunucuyu eklenti getirir
+        parcalar, kayit = ISTEMCILER[istemci]
+        yol = Path.home().joinpath(*parcalar)
+        try:
+            ham = yol.read_bytes() if yol.exists() else b""
+            yeni = kayit(ham, _mcp_komutu())
+            icerik = ham if yeni is None else yeni
+            eksik = _codex_eksikleri(icerik) if istemci == "codex" else []
+            if eksik and izin_ver:
+                icerik = _codex_izin_ekle(icerik, eksik)
+        except ValueError as e:
+            raise db.MasaHatasi(f"Cannot update {yol}: {e}. No file was changed.") from e
+        if yeni is None:
+            satirlar.append(f"debate-table is already in {yol}; entry left unchanged.")
+        else:
+            satirlar.append(f"Added debate-table to {yol}")
+        if eksik:
+            satirlar += _kural_satirlari(istemci, yol, [f"{arac}: approve" for arac in eksik], izin_ver)
+        if icerik != ham:
+            yazilacak.append((yol, icerik))
+    if istemci != "codex":
+        izin_satirlari, izin_dosyalari = _izin_kur(istemci, izin_ver)
+        if istemci == "claude":
+            satirlar += _claude_eklentisi()
+            # Eklenti kurulumu da settings.json'a yazar; izinler onun son hâline eklenir.
+            izin_satirlari, izin_dosyalari = _izin_kur(istemci, izin_ver)
+        satirlar += izin_satirlari
+        yazilacak += izin_dosyalari
+    # Bütün dosyalar hazırlandıktan sonra yazılır: biri bozuksa hiçbiri değişmez.
+    for yol, yeni in yazilacak:
+        satirlar += _yedekli_yaz(yol, yeni)
+    if yazilacak:
+        satirlar.append(f"Restart {istemci.capitalize()} to apply the changes.")
+    return "\n".join(satirlar)
+
+
 def bekle(debate_id: int, kimlik: str, after: int | None, en_fazla: float, aralik: float = 1.0) -> dict:
     if (
         isinstance(en_fazla, bool)
@@ -640,6 +894,10 @@ def main(argv: list[str] | None = None) -> int:
 
     alt.add_parser("doctor", help="Run environment and database diagnostics")
 
+    k = alt.add_parser("setup", help="Set up debate-table in your agents, then run doctor")
+    k.add_argument("client", nargs="?", choices=("claude", *ISTEMCILER), help="Default: every client found on this computer")
+    k.add_argument("--allow", action="store_true", help="Also add the allow rules, so the agent can debate without asking")
+
     u = alt.add_parser("ui", help="Open the moderator UI in the browser")
     u.add_argument("--port", type=int, default=8765, help="Localhost port to bind (default: 8765)")
     u.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
@@ -694,10 +952,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Exported debate #{x.id} ({x.format}) to {x.output}")
             else:
                 sys.stdout.write(metin)
-        elif x.komut == "doctor":
+        elif x.komut in ("setup", "doctor"):
+            kuruldu = True
+            if x.komut == "setup":
+                kuruldu, metin = kur_hepsi(x.client, x.allow)
+                print(metin + "\n")
             saglikli, rapor = doktor()
             print(rapor)
-            return 0 if saglikli else 1
+            return 0 if saglikli and kuruldu else 1
         elif x.komut == "ui":
             from . import ui
 

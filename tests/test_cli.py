@@ -781,3 +781,187 @@ def test_bekle_gecersiz_max_wait_reddedilir(tmp_path, monkeypatch, capsys):
 
     # 0 geçerlidir: beklemeden hemen zaman aşımı döner.
     assert cli.bekle(did, "claude", 0, en_fazla=0, aralik=0.05)["state"] == "timeout"
+
+
+def test_cli_setup_kayit_ekler_yedekler_ve_var_olana_dokunmaz(tmp_path, monkeypatch, capsys):
+    ev = tmp_path / "ev"
+    agy = ev / ".gemini" / "config" / "mcp_config.json"
+    codex = ev / ".codex" / "config.toml"
+    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+
+    # Dosya yokken: oluşturulur, yedek yok, doctor sonucu temiz
+    for istemci, ad in (("antigravity", "Antigravity MCP"), ("codex", "Codex CLI MCP")):
+        assert cli.main(["setup", istemci]) == 0
+        cikti = capsys.readouterr().out
+        assert "Added debate-table to" in cikti and "Backup:" not in cikti
+        assert f"[OK] {ad}: debate-table configured as" in cikti
+    assert "[OK] Codex CLI wait" in cikti and "[OK] Codex CLI timeout" in cikti
+
+    # Var olan ayarlar korunur ve eski hâli yedeklenir (BOM, CRLF, yorum, Türkçe karakter)
+    agy_eski = b"\xef\xbb\xbf" + '{"mcpServers": {"diğer": {"command": "x"}}, "a": 1}'.encode()
+    codex_eski = '# yorumum ş\r\nmodel = "x"\r\n[mcp_servers.other]\r\ncommand = "y"'.encode()
+    agy.write_bytes(agy_eski)
+    codex.write_bytes(codex_eski)
+    for istemci, yol, eski in (("antigravity", agy, agy_eski), ("codex", codex, codex_eski)):
+        assert cli.main(["setup", istemci]) == 0
+        yedekler = list(yol.parent.glob(f"{yol.name}.bak-*"))
+        assert [y.read_bytes() for y in yedekler] == [eski]
+    veri = json.loads(agy.read_text(encoding="utf-8"))
+    assert veri["a"] == 1 and set(veri["mcpServers"]) == {"diğer", "debate-table"}
+    assert codex.read_bytes().startswith(codex_eski)
+    toml = cli._toml_oku(codex)
+    assert toml["model"] == "x" and set(toml["mcp_servers"]) == {"other", "debate-table"}
+    assert toml["mcp_servers"]["debate-table"]["command"] == sys.executable
+    capsys.readouterr()
+
+    # İkinci çalıştırma ve düzenlenemeyen dosyalar: içerik aynı kalır, yeni yedek oluşmaz
+    for istemci, yol, icerik, kod in (
+        ("antigravity", agy, agy.read_bytes(), 0),
+        ("codex", codex, codex.read_bytes(), 0),
+        ("antigravity", agy, b"{bozuk", 1),
+        ("antigravity", agy, b'{"mcpServers": []}', 1),
+        ("codex", codex, b"[bozuk", 1),
+        ("codex", codex, b'mcp_servers = { other = { command = "y" } }', 1),
+        ("codex", codex, b"\xff", 1),
+    ):
+        yol.write_bytes(icerik)
+        assert cli.main(["setup", istemci]) == kod
+        assert ("left unchanged" if kod == 0 else "No file was changed") in capsys.readouterr().out
+        assert yol.read_bytes() == icerik
+        assert len(list(yol.parent.glob(f"{yol.name}.bak-*"))) == 1
+
+
+def test_mcp_komutu_path_yoksa_kurulum_klasorune_bakar(monkeypatch):
+    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: path and f"{path}/{ad}")
+    assert cli._mcp_komutu() == cli.os.path.abspath(f"{cli.Path(sys.executable).parent}/debate-mcp")
+    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: None)
+    with pytest.raises(db.MasaHatasi, match="debate-mcp not found"):
+        cli._mcp_komutu()
+
+
+def test_cli_setup_allow_izinleri_yalnizca_bayrakla_yazar(tmp_path, monkeypatch, capsys):
+    ev = tmp_path / "ev"
+    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(cli, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
+    claude = ev / ".claude" / "settings.json"
+    app = ev / ".gemini" / "config" / "config.json"
+    agy_cli = ev / ".gemini" / "antigravity-cli" / "settings.json"
+    mcp = ev / ".gemini" / "config" / "mcp_config.json"
+
+    def yaz(yol, veri):
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        yol.write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8")
+
+    def kur(*arg, kod=0):
+        assert cli.main(["setup", *arg]) == kod
+        return capsys.readouterr().out
+
+    # Bayraksız: yalnızca gösterir
+    yaz(claude, {"model": "x", "permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm:*)"]}})
+    once = claude.read_bytes()
+    assert "Bash(debate wait:*)" in kur("claude")
+    assert claude.read_bytes() == once
+
+    # Bayrakla: var olan kurallar korunur, moderatör komutlarına izin verilmez
+    kur("claude", "--allow")
+    veri = json.loads(claude.read_text(encoding="utf-8"))
+    izinler = veri["permissions"]["allow"]
+    assert veri["model"] == "x" and veri["permissions"]["deny"] == ["Bash(rm:*)"] and izinler[0] == "Bash(ls)"
+    assert "mcp__plugin_debate-table_debate-table__submit_proposal" in izinler
+    assert not [k for k in izinler if "*" in k and "debate wait" not in k and "debate history" not in k]
+    assert [y.read_bytes() for y in claude.parent.glob("settings.json.bak-*")] == [once]
+    assert "already in" in kur("claude", "--allow")
+    assert json.loads(claude.read_text(encoding="utf-8")) == veri
+
+    # Antigravity: ayar dosyası yoksa oluşturulmaz
+    assert "Open Antigravity once" in kur("antigravity", "--allow")
+    assert not app.exists() and not agy_cli.exists()
+
+    # İki dosyaya da yazılır; sandbox kuralı yalnızca sandbox açıksa eklenir
+    yaz(app, {"userSettings": {"enableTerminalSandbox": True}})
+    yaz(agy_cli, {})
+    assert "Missing allow rules in" in kur("antigravity")
+    assert json.loads(agy_cli.read_text(encoding="utf-8")) == {}
+    cikti = kur("antigravity", "--allow")
+    assert "[OK] Antigravity app permissions" in cikti and "[OK] Antigravity CLI permissions" in cikti
+    assert "write_file(" in app.read_text(encoding="utf-8")
+    assert "write_file(" not in agy_cli.read_text(encoding="utf-8")
+
+    # Dosyalardan biri bozuksa hiçbiri değişmez
+    mcp.unlink()
+    yaz(app, {})
+    yaz(agy_cli, {"permissions": []})
+    assert "No file was changed" in kur("antigravity", "--allow", kod=1)
+    assert not mcp.exists() and app.read_text(encoding="utf-8") == "{}"
+
+    # Codex: kullanıcının bir araç için seçtiği onay ayarı değişmez
+    codex = ev / ".codex" / "config.toml"
+    yaz(codex, '[mcp_servers.debate-table]\ncommand = "x"\n[mcp_servers.debate-table.tools.post_argument]\napproval_mode = "prompt"\n')
+    once = codex.read_bytes()
+    assert "submit_proposal: approve" in kur("codex")
+    assert codex.read_bytes() == once
+    kur("codex", "--allow")
+    araclar = cli._toml_oku(codex)["mcp_servers"]["debate-table"]["tools"]
+    assert {ad: a["approval_mode"] for ad, a in araclar.items()} == {
+        ad: "prompt" if ad == "post_argument" else "approve" for ad in db.SABLONLAR
+    }
+    once = codex.read_bytes()
+    kur("codex", "--allow")
+    assert codex.read_bytes() == once
+
+
+def test_cli_setup_adsiz_bulunan_istemcileri_kurar(tmp_path, monkeypatch, capsys):
+    ev = tmp_path / "ev"
+    komutlar = []
+    kod = 0
+    yollar = {}
+    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: yollar.get(ad))
+
+    def sahte_run(arg, **kw):
+        komutlar.append(arg[1:])
+        # Gerçek komut gibi settings.json'a yazar; izinler bunu ezmemeli
+        (ev / ".claude").mkdir(parents=True, exist_ok=True)
+        (ev / ".claude" / "settings.json").write_text('{"enabledPlugins": {"debate-table@debate-table": true}}', encoding="utf-8")
+        return cli.subprocess.CompletedProcess(arg, kod, "", "ag yok")
+
+    monkeypatch.setattr(cli.subprocess, "run", sahte_run)
+
+    # Hiç istemci yok; yalnızca ~/.gemini Antigravity sayılmaz
+    (ev / ".gemini").mkdir(parents=True)
+    assert cli.main(["setup", "--allow"]) == 1
+    assert "No supported client found" in capsys.readouterr().out
+
+    # Claude ve Codex var, Antigravity yok
+    yollar["claude"] = "/bin/claude"
+    (ev / ".codex").mkdir()
+    assert cli.main(["setup", "--allow"]) == 0
+    cikti = capsys.readouterr().out
+    assert "== claude ==" in cikti and "== codex ==" in cikti and "== antigravity ==" not in cikti
+    assert cikti.count("Debate Table Doctor") == 1
+    assert komutlar == [
+        ["plugin", "marketplace", "add", "BatuhanUyurca/debate-table"],
+        ["plugin", "install", "debate-table@debate-table"],
+    ]
+    ayar = json.loads((ev / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert ayar["enabledPlugins"] and "Bash(debate wait:*)" in ayar["permissions"]["allow"]
+
+    # Eklenti komutu başarısız: çıkış 1, ama Codex yine kurulur
+    (ev / ".codex" / "config.toml").unlink()
+    kod = 1
+    assert cli.main(["setup", "--allow"]) == 1
+    cikti = capsys.readouterr().out
+    assert "FAILED: claude plugin marketplace add" in cikti and "ag yok" in cikti
+    assert (ev / ".codex" / "config.toml").exists()
+
+    # Yerel pazar yeri kaydı değiştirilmez, kurulu eklenti yeniden kurulmaz
+    kod = 0
+    komutlar.clear()
+    eklentiler = ev / ".claude" / "plugins"
+    eklentiler.mkdir()
+    (eklentiler / "known_marketplaces.json").write_text('{"debate-table": {}}', encoding="utf-8")
+    assert cli.main(["setup", "claude"]) == 0
+    assert komutlar == [["plugin", "install", "debate-table@debate-table"]]
+    (eklentiler / "installed_plugins.json").write_text('{"plugins": {"debate-table@debate-table": []}}', encoding="utf-8")
+    assert cli.main(["setup", "claude"]) == 0
+    assert len(komutlar) == 1

@@ -28,13 +28,12 @@ Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code ve Antigravity CLI
 
 ```
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # debate ve debate-mcp komutlarını kurar
-claude plugin marketplace add BatuhanUyurca/debate-table
-claude plugin install debate-table@debate-table
-agy mcp add --env DEBATE_IDENTITY=gemini debate-table <debate-mcp yolu>  # yalnızca Antigravity CLI
-debate doctor                                                        # kurulumu doğrula ve eksik Antigravity kurallarını göster
+debate setup --allow                                                 # bulunan Claude Code, Antigravity ve Codex'i ayarlar
 ```
 
-`agy mcp add` yalnızca Antigravity CLI içindir. Antigravity masaüstü uygulamasını kullanıyorsanız sunucuyu bunun yerine `~/.gemini/config/mcp_config.json` dosyasına ekleyin:
+`debate setup`, Claude Code eklentisini kurar (`claude plugin marketplace add BatuhanUyurca/debate-table` ve `claude plugin install debate-table@debate-table` komutlarını çalıştırarak) ve MCP sunucusunu Antigravity ile Codex'e ekler. Yalnızca birini ayarlamak için adını yazın: `debate setup codex --allow`. Düzenlediği her ayar dosyasını yedekler, var olan `debate-table` sunucu kaydına dokunmaz ve sonunda `debate doctor` çalıştırır. `--allow` ile tartışma komut ve araçlarının izin kurallarını da ekler; böylece ajan her seferinde size sormadan tartışabilir. Moderatör komutları buna dahil değildir. `--allow` olmadan yalnızca eksik kuralları gösterir. Henüz Antigravity ayar dosyası yoksa Antigravity'yi bir kez açıp komutu yeniden çalıştırın.
+
+Antigravity CLI ve masaüstü uygulaması aynı `~/.gemini/config/mcp_config.json` dosyasını kullanır. Sunucuyu elle eklemek ya da paneli açmak (`DEBATE_ENABLE_APP`) için bu dosyayı düzenleyin:
 
 ```json
 {
@@ -51,7 +50,7 @@ Kod üzerinde çalışmak için bunun yerine repoyu klonlayın ve içinde `uv to
 
 `debate-mcp` (`debate-mcp.exe` Windows'ta; genelde `~/.local/bin`) dosyasının bulunduğu klasörü görmek için `uv tool dir --bin` çalıştırın ve bu klasörün `PATH` üzerinde olduğundan emin olun (Claude Code `debate-mcp` komutunu doğrudan çağırır). Kurulumdan sonra MCP sunucusunun yüklenmesi için Claude Code ve Antigravity oturumlarını yeniden başlatın.
 
-Antigravity'de `command(regex:debate wait( .*)?)` ve `command(regex:debate history( .*)?)` komut izinlerini, ayrıca `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` ve `mcp(debate-table/moderator_reply)` araç izinlerini ekleyin. Terminal sandbox açıksa veritabanı klasörü için `write_file(<tam yol>)` iznini de ekleyin (`~` kullanmayın, sandbox bunu açmaz — `debate doctor` çıktısındaki tam satırı yapıştırın); aksi halde `debate wait` komutu `unable to open database file` hatası verebilir.
+İzinleri elle ayarlamak isterseniz: Antigravity'de `command(regex:debate wait( .*)?)` ve `command(regex:debate history( .*)?)` komut izinlerini, ayrıca `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` ve `mcp(debate-table/moderator_reply)` araç izinlerini ekleyin. Terminal sandbox açıksa veritabanı klasörü için `write_file(<tam yol>)` iznini de ekleyin (`~` kullanmayın, sandbox bunu açmaz — `debate doctor` çıktısındaki tam satırı yapıştırın); aksi halde `debate wait` komutu `unable to open database file` hatası verebilir.
 
 Claude Code'da bu komut ve araçlara izin vermezseniz tartışma onay penceresinde durur. Baştan izin vermek için aşağıdakini `~/.claude/settings.json` dosyasındaki ayarlarla birleştirin (Claude Code komutları PowerShell ile çalıştırıyorsa iki komut kuralını `PowerShell(...)` biçiminde de ekleyin; `mcp__plugin_debate-table_debate-table__*` eklenti sunucusu, `mcp__debate-table__*` ise aşağıdaki isteğe bağlı Claude Desktop sunucu kaydı içindir):
 
@@ -121,7 +120,7 @@ Eklenti sunucusu tek başına MCP App panelini çizmez (aynı veriyi panelsiz d�
 
 ### OpenAI Codex CLI ve App (isteğe bağlı)
 
-`~/.codex/config.toml` dosyasına `debate-table` sunucusunu ekleyin (Codex CLI ve Codex masaüstü uygulaması aynı dosyayı paylaşır):
+`debate setup codex --allow` çalıştırın ya da `~/.codex/config.toml` dosyasına `debate-table` sunucusunu elle ekleyin (Codex CLI ve Codex masaüstü uygulaması aynı dosyayı paylaşır):
 
 ```toml
 [mcp_servers.debate-table]

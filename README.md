@@ -28,13 +28,12 @@ Requires Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code and the A
 
 ```
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # installs the debate and debate-mcp commands
-claude plugin marketplace add BatuhanUyurca/debate-table
-claude plugin install debate-table@debate-table
-agy mcp add --env DEBATE_IDENTITY=gemini debate-table <path to debate-mcp>  # Antigravity CLI only
-debate doctor                                                        # verify setup and print missing Antigravity rules
+debate setup --allow                                                 # sets up Claude Code, Antigravity and Codex if found
 ```
 
-`agy mcp add` configures the Antigravity CLI only. If you use the Antigravity desktop app, add the server to `~/.gemini/config/mcp_config.json` instead:
+`debate setup` installs the Claude Code plugin (by running `claude plugin marketplace add BatuhanUyurca/debate-table` and `claude plugin install debate-table@debate-table`) and adds the MCP server to Antigravity and Codex. To set up only one of them, add its name: `debate setup codex --allow`. It backs up each settings file it edits, leaves an existing `debate-table` server entry unchanged and ends with `debate doctor`. With `--allow`, it also adds the allow rules for the debate commands and tools, so the agent can debate without asking you each time; moderator commands are not included. Without `--allow`, it only prints the missing rules. If no Antigravity settings file exists yet, open Antigravity once and run the command again.
+
+The Antigravity CLI and desktop app share `~/.gemini/config/mcp_config.json`. To add the server by hand, or to turn on the panel (`DEBATE_ENABLE_APP`), edit that file:
 
 ```json
 {
@@ -51,7 +50,7 @@ To work on the code instead, clone the repository and run `uv tool install --edi
 
 Run `uv tool dir --bin` to find the folder containing `debate-mcp` (`debate-mcp.exe` on Windows, usually `~/.local/bin`), and make sure that folder is on your `PATH` (Claude Code invokes `debate-mcp` directly). After installing, restart your Claude Code and Antigravity sessions so the MCP server loads.
 
-In Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<resolved path>)` for the database folder (do not use `~`, as the sandbox does not expand it — paste the exact line printed by `debate doctor`), otherwise `debate wait` can fail with `unable to open database file`.
+To set the permissions by hand instead: in Antigravity, allow the commands `command(regex:debate wait( .*)?)` and `command(regex:debate history( .*)?)`, and the MCP tools `mcp(debate-table/submit_proposal)`, `mcp(debate-table/post_argument)`, `mcp(debate-table/propose_final)`, `mcp(debate-table/respond_final)` and `mcp(debate-table/moderator_reply)`. If the terminal sandbox is on, also allow `write_file(<resolved path>)` for the database folder (do not use `~`, as the sandbox does not expand it — paste the exact line printed by `debate doctor`), otherwise `debate wait` can fail with `unable to open database file`.
 
 In Claude Code, the debate stops at a permission prompt unless you approve these commands and tools. To allow them up front, merge this into `~/.claude/settings.json` (if Claude Code runs commands through PowerShell, add the two command rules with `PowerShell(...)` as well; `mcp__plugin_debate-table_debate-table__*` covers the plugin server and `mcp__debate-table__*` covers the optional Claude Desktop server entry below):
 
@@ -121,7 +120,7 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
 
 ### OpenAI Codex CLI & App (optional)
 
-Add `debate-table` to `~/.codex/config.toml` (shared by Codex CLI and the Codex desktop app):
+Run `debate setup codex --allow`, or add `debate-table` to `~/.codex/config.toml` yourself (shared by Codex CLI and the Codex desktop app):
 
 ```toml
 [mcp_servers.debate-table]

@@ -965,3 +965,47 @@ def test_cli_setup_adsiz_bulunan_istemcileri_kurar(tmp_path, monkeypatch, capsys
     (eklentiler / "installed_plugins.json").write_text('{"plugins": {"debate-table@debate-table": []}}', encoding="utf-8")
     assert cli.main(["setup", "claude"]) == 0
     assert len(komutlar) == 1
+
+
+def test_cli_setup_copilot_kayit_ve_skill(tmp_path, monkeypatch, capsys):
+    ev = tmp_path / "ev" / ".copilot"
+    ayar = ev / "mcp-config.json"
+    skill = ev / "skills" / "debate-table" / "SKILL.md"
+    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+
+    assert cli.main(["setup", "copilot", "--allow"]) == 0
+    cikti = capsys.readouterr().out
+    for satir in ("Copilot CLI MCP: debate-table configured as copilot", "Copilot CLI timeout", "Copilot CLI skill"):
+        assert f"[OK] {satir}" in cikti
+    assert "per folder" in cikti
+    metin = skill.read_text(encoding="utf-8")
+    assert metin.startswith("---\nname: debate-table\n") and "You are copilot" in metin
+    assert "wait_for_turn" in metin and '{"ok": false' in metin
+
+    # Kullanıcının değiştirdiği skill korunur
+    skill.write_text("benim", encoding="utf-8")
+    assert cli.main(["setup", "copilot"]) == 0
+    assert skill.read_text(encoding="utf-8") == "benim"
+
+    # Kabuk ile bekleyen eski kayıtta wait_for_turn yoktur, skill eklenmez
+    skill.unlink()
+    ayar.write_text(json.dumps({"mcpServers": {"debate-table": {"command": "x", "env": {"DEBATE_IDENTITY": "copilot"}}}}), encoding="utf-8")
+    assert cli.main(["setup", "copilot"]) == 0
+    assert not skill.exists()
+
+
+def test_cli_setup_ve_doctor_ozel_ayar_klasorlerini_kullanir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(cli, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
+    for istemci, degisken, dosya in (
+        ("claude", "CLAUDE_CONFIG_DIR", "settings.json"),
+        ("codex", "CODEX_HOME", "config.toml"),
+        ("copilot", "COPILOT_HOME", "mcp-config.json"),
+    ):
+        klasor = tmp_path / "ozel" / istemci
+        monkeypatch.setenv(degisken, str(klasor))
+        assert cli.main(["setup", istemci, "--allow"]) == 0
+        assert (klasor / dosya).exists()
+        assert not (tmp_path / "ev" / f".{istemci}").exists()
+    cikti = capsys.readouterr().out
+    assert "[OK] Codex CLI MCP" in cikti and "[OK] Copilot CLI MCP" in cikti

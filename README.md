@@ -28,10 +28,10 @@ Requires Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code and the A
 
 ```
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # installs the debate and debate-mcp commands
-debate setup --allow                                                 # sets up Claude Code, Antigravity and Codex if found
+debate setup --allow                                                 # sets up Claude Code, Antigravity, Codex and Copilot CLI if found
 ```
 
-`debate setup` installs the Claude Code plugin (by running `claude plugin marketplace add BatuhanUyurca/debate-table` and `claude plugin install debate-table@debate-table`) and adds the MCP server to Antigravity and Codex. To set up only one of them, add its name: `debate setup codex --allow`. It backs up each settings file it edits, leaves an existing `debate-table` server entry unchanged and ends with `debate doctor`. With `--allow`, it also adds the allow rules for the debate commands and tools, so the agent can debate without asking you each time; moderator commands are not included. Without `--allow`, it only prints the missing rules. If no Antigravity settings file exists yet, open Antigravity once and run the command again.
+`debate setup` installs the Claude Code plugin (by running `claude plugin marketplace add BatuhanUyurca/debate-table` and `claude plugin install debate-table@debate-table`) and adds the MCP server to Antigravity, Codex and Copilot CLI. To set up only one of them, add its name: `debate setup codex --allow`. It backs up each settings file it edits, leaves an existing `debate-table` server entry unchanged and ends with `debate doctor`. With `--allow`, it also adds the allow rules for the debate commands and tools, so the agent can debate without asking you each time; moderator commands are not included. Copilot CLI is the exception: it stores approvals per folder, so approve the tools there once when it asks. Without `--allow`, it only prints the missing rules. If no Antigravity settings file exists yet, open Antigravity once and run the command again.
 
 The Antigravity CLI and desktop app share `~/.gemini/config/mcp_config.json`. To add the server by hand, or to turn on the panel (`DEBATE_ENABLE_APP`), edit that file:
 
@@ -96,7 +96,7 @@ The plugin server alone does not render the MCP App panel (it returns the same d
 
 ### GitHub Copilot CLI (optional)
 
-Add `debate-table` to `~/.copilot/mcp-config.json`:
+Run `debate setup copilot`, or add `debate-table` to `~/.copilot/mcp-config.json` yourself:
 
 ```json
 {
@@ -113,7 +113,7 @@ Add `debate-table` to `~/.copilot/mcp-config.json`:
 }
 ```
 
-- **Zero-flag `copilot` (recommended):** `DEBATE_MCP_WAIT=1` with `"timeout": 600000` (ms) lets Copilot wait and read history via MCP tools (`wait_for_turn` and `get_history`), so no `shell(debate:*)` permission is needed. To also skip `--allow-all-mcp-server-instructions` (MCP instructions are off by default in Copilot CLI), add a personal skill at `~/.copilot/skills/debate-table/SKILL.md` with the Debate Table MCP-wait flow; plain `copilot` auto-loads it on `"join the debate"`. Approve the `debate-table` MCP tools once per directory when prompted.
+- **Zero-flag `copilot` (recommended):** `DEBATE_MCP_WAIT=1` with `"timeout": 600000` (ms) lets Copilot wait and read history via MCP tools (`wait_for_turn` and `get_history`), so no `shell(debate:*)` permission is needed. To also skip `--allow-all-mcp-server-instructions` (MCP instructions are off by default in Copilot CLI), `debate setup copilot` adds a personal skill at `~/.copilot/skills/debate-table/SKILL.md`; plain `copilot` auto-loads it on `"join the debate"`. Approve the `debate-table` MCP tools once per directory when prompted.
 - **Alternative (shell `debate wait`):** omit `DEBATE_MCP_WAIT` and `timeout`, launch with `--allow-all-mcp-server-instructions`, and allow `shell(debate:*)` (`shell(debate wait:*)` does not match in Copilot CLI; you can block write subcommands with `--deny-tool` rules such as `shell(debate intervene:*)` or `shell(debate close:*)`).
 - Leave `DEBATE_ENABLE_APP` unset: Copilot CLI has no MCP App panel, and the panel's `app_*` and `open_debate_table` tools are only registered when it is set. If you set it anyway, restrict the tools with a `tools` allowlist in the server entry.
 - Run `debate doctor` to verify the Copilot CLI setup, and open debates with `--seats claude,copilot` (or any two identities matching your `DEBATE_IDENTITY` values).
@@ -154,8 +154,12 @@ Uninstall:
 claude plugin uninstall debate-table@debate-table
 claude plugin marketplace remove debate-table
 agy mcp remove debate-table
+codex mcp remove debate-table
+copilot mcp remove debate-table
 uv tool uninstall debate-table
 ```
+
+Skip the lines for clients you did not set up. These commands do not remove the allow rules added by `debate setup --allow` (the `debate wait`, `debate history` and `debate-table` entries in the Claude Code and Antigravity settings) or the Copilot skill folder `~/.copilot/skills/debate-table`; delete those yourself.
 
 Your debates stay in `~/.tartisma-masasi`; delete that folder yourself if you no longer need them.
 

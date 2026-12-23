@@ -5,7 +5,7 @@ Kullanıcı için: debate ui | debate open "topic" [--seats a,b] [--context ...]
                 debate intervene [id] question|objection|constraint "text" [--reply-to N]
                 debate pause|resume|close [id] | debate delete id | debate active | debate list
                 debate export id [--format md|json|adr] [-o path] | debate doctor | debate --version
-                debate setup [claude|antigravity|codex] [--allow]
+                debate setup [claude|antigravity|codex|copilot] [--allow]
 
 `debate wait` arka planda çalıştırılmak içindir: sıra gelince ya da moderatör yazınca JSON basıp
 sonlanır, ajanı uyandırır. Beklerken token harcanmaz.
@@ -216,9 +216,21 @@ def _panel_denetle(ekle: Callable[[str, str, str], None], ad: str, env: dict[str
     _eski_app_ayari(ekle, ad, env, yol)
 
 
-def _antigravity_ayarlari(ev: Path) -> list[tuple[Path, tuple[str, ...], tuple[str, ...]]]:
+def _ayar_klasoru(istemci: str) -> Path:
+    """İstemcinin ayar klasörü; istemcinin kendi ortam değişkeni varsayılanı değiştirir."""
+    degisken, varsayilan = {
+        "claude": ("CLAUDE_CONFIG_DIR", ".claude"),
+        "antigravity": ("", ".gemini"),
+        "codex": ("CODEX_HOME", ".codex"),
+        "copilot": ("COPILOT_HOME", ".copilot"),
+    }[istemci]
+    ozel = os.environ.get(degisken) if degisken else None
+    return Path(ozel) if ozel else Path.home() / varsayilan
+
+
+def _antigravity_ayarlari() -> list[tuple[Path, tuple[str, ...], tuple[str, ...]]]:
     """(dosya, ayar kökü, izin yolu): uygulama ve CLI ayrı dosya kullanır."""
-    gemini = ev / ".gemini"
+    gemini = _ayar_klasoru("antigravity")
     return [
         (gemini / "config" / "config.json", ("userSettings",), ("userSettings", "globalPermissionGrants")),
         (gemini / "antigravity-cli" / "settings.json", (), ("permissions",)),
@@ -242,11 +254,10 @@ def _antigravity_eksikleri(veri: dict[str, Any], kok: tuple[str, ...], izin_yolu
     return eksik
 
 
-def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+def _antigravity_denetle(ekle: Callable[[str, str, str], None]) -> None:
     """Antigravity MCP kaydı, komut izinleri ve terminal sandbox ayarlarını denetler."""
-    gemini = ev / ".gemini"
-    mcp_yolu = gemini / "config" / "mcp_config.json"
-    ayarlar = _antigravity_ayarlari(ev)
+    mcp_yolu = _ayar_klasoru("antigravity") / "config" / "mcp_config.json"
+    ayarlar = _antigravity_ayarlari()
     if not mcp_yolu.exists() and not any(yol.exists() for yol, _, _ in ayarlar):
         ekle("INFO", "Antigravity", "not found (skipped)")
         return
@@ -291,9 +302,13 @@ def _antigravity_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> Non
             ekle("OK", f"{ad} permissions", "debate commands and MCP tools allowed")
 
 
-def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+def _copilot_beceri_yolu() -> Path:
+    return _ayar_klasoru("copilot") / "skills" / "debate-table" / "SKILL.md"
+
+
+def _copilot_denetle(ekle: Callable[[str, str, str], None]) -> None:
     """GitHub Copilot CLI MCP yapılandırmasını (~/.copilot/mcp-config.json) denetler."""
-    copilot_yolu = ev / ".copilot" / "mcp-config.json"
+    copilot_yolu = _ayar_klasoru("copilot") / "mcp-config.json"
     if not copilot_yolu.exists():
         ekle("INFO", "Copilot CLI", "not found (skipped)")
         return
@@ -351,15 +366,15 @@ def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
             )
         else:
             ekle("OK", "Copilot CLI timeout", f"timeout={zaman_asimi} ms")
-        beceri_yolu = ev / ".copilot" / "skills" / "debate-table" / "SKILL.md"
+        beceri_yolu = _copilot_beceri_yolu()
         if beceri_yolu.exists():
             ekle("OK", "Copilot CLI skill", f"zero-flag skill installed ({beceri_yolu})")
         else:
             ekle(
                 "INFO",
                 "Copilot CLI flags",
-                "pass --allow-all-mcp-server-instructions, or add a personal skill at "
-                f"{beceri_yolu} to run plain `copilot` without flags",
+                "pass --allow-all-mcp-server-instructions, or run debate setup copilot to add "
+                f"a personal skill at {beceri_yolu} and use plain `copilot` without flags",
             )
     else:
         ekle(
@@ -371,9 +386,9 @@ def _copilot_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         )
 
 
-def _codex_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+def _codex_denetle(ekle: Callable[[str, str, str], None]) -> None:
     """OpenAI Codex CLI MCP yapılandırmasını (~/.codex/config.toml) denetler."""
-    codex_yolu = ev / ".codex" / "config.toml"
+    codex_yolu = _ayar_klasoru("codex") / "config.toml"
     if not codex_yolu.exists():
         ekle("INFO", "Codex CLI", "not found (skipped)")
         return
@@ -431,10 +446,10 @@ def _codex_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
     _panel_denetle(ekle, "Codex panel", env, codex_yolu)
 
 
-def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
+def _ajan_denetle(ekle: Callable[[str, str, str], None]) -> None:
     """Ajanların kurulumunu denetler. Yalnızca okur, hiçbir ayarı değiştirmez."""
     # Claude Code eklentisi
-    eklentiler = ev / ".claude" / "plugins" / "installed_plugins.json"
+    eklentiler = _ayar_klasoru("claude") / "plugins" / "installed_plugins.json"
     if not eklentiler.exists():
         ekle("INFO", "Claude Code", "no plugins found (skipped)")
     else:
@@ -453,9 +468,9 @@ def _ajan_denetle(ekle: Callable[[str, str, str], None], ev: Path) -> None:
         except (OSError, ValueError) as e:
             ekle("WARN", "Claude Code", f"cannot read {eklentiler}: {e}")
 
-    _antigravity_denetle(ekle, ev)
-    _copilot_denetle(ekle, ev)
-    _codex_denetle(ekle, ev)
+    _antigravity_denetle(ekle)
+    _copilot_denetle(ekle)
+    _codex_denetle(ekle)
 
 
 def doktor() -> tuple[bool, str]:
@@ -554,7 +569,7 @@ def doktor() -> tuple[bool, str]:
         ekle("FAIL", "MCP package", "mcp is not installed")
 
     # 7. Ajan kurulumu
-    _ajan_denetle(ekle, Path.home())
+    _ajan_denetle(ekle)
 
     satirlar.append("")
     satirlar.append("Status: healthy" if saglikli else "Status: unhealthy (critical check failed)")
@@ -570,16 +585,40 @@ def _mcp_komutu() -> str:
     return os.path.abspath(yol)
 
 
-def _antigravity_kaydi(ham: bytes, komut: str) -> bytes | None:
-    """mcp_config.json'un yeni içeriği; debate-table zaten kayıtlıysa None."""
+def _json_kaydi(ham: bytes, giris: dict[str, Any]) -> bytes | None:
+    """JSON MCP ayarının yeni içeriği; debate-table zaten kayıtlıysa None."""
     metin = ham.decode("utf-8-sig")
     veri = json.loads(metin) if metin.strip() else {}
     if not isinstance(veri, dict) or not isinstance(veri.setdefault("mcpServers", {}), dict):
         raise ValueError("expected a JSON object with an mcpServers object")
     if "debate-table" in veri["mcpServers"]:
         return None
-    veri["mcpServers"]["debate-table"] = {"command": komut, "env": {"DEBATE_IDENTITY": "gemini"}}
+    veri["mcpServers"]["debate-table"] = giris
     return (json.dumps(veri, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _antigravity_kaydi(ham: bytes, komut: str) -> bytes | None:
+    return _json_kaydi(ham, {"command": komut, "env": {"DEBATE_IDENTITY": "gemini"}})
+
+
+def _copilot_kaydi(ham: bytes, komut: str) -> bytes | None:
+    ortam = {"DEBATE_IDENTITY": "copilot", "DEBATE_MCP_WAIT": "1"}
+    return _json_kaydi(ham, {"command": komut, "timeout": 600000, "env": ortam})
+
+
+def _copilot_becerisi(ham: bytes) -> str | None:
+    """Copilot MCP talimatlarını varsayılan olarak okumaz; aynı kuralları kişisel skill olarak verir."""
+    env = _alt_nesne(json.loads(ham.decode("utf-8-sig")), "mcpServers", "debate-table", "env")
+    if _copilot_beceri_yolu().exists() or not _ortam_acik(env, "DEBATE_MCP_WAIT"):
+        return None  # skill wait_for_turn kullanır, o araç da DEBATE_MCP_WAIT ister
+    from . import server
+
+    return (
+        "---\nname: debate-table\n"
+        "description: Join and take part in a Debate Table debate using the debate-table MCP tools. Use whenever the user "
+        'says "join the debate", "join debate <id>" or "tartışmaya katıl" in any language.\n'
+        "---\n\n" + server.KURALLAR_MCP_WAIT.format(kimlik=env.get("DEBATE_IDENTITY") or "copilot")
+    )
 
 
 def _toml_ekle(metin: str, blok: str) -> bytes:
@@ -619,8 +658,9 @@ def _codex_izin_ekle(ham: bytes, araclar: list[str]) -> bytes:
 
 
 ISTEMCILER = {
-    "antigravity": ((".gemini", "config", "mcp_config.json"), _antigravity_kaydi),
-    "codex": ((".codex", "config.toml"), _codex_kaydi),
+    "antigravity": ("config/mcp_config.json", _antigravity_kaydi),
+    "codex": ("config.toml", _codex_kaydi),
+    "copilot": ("mcp-config.json", _copilot_kaydi),
 }
 
 
@@ -669,11 +709,10 @@ def _kural_satirlari(istemci: str, yol: Path, kurallar: list[str], uygula: bool)
 
 def _izin_kur(istemci: str, uygula: bool) -> tuple[list[str], list[tuple[Path, bytes]]]:
     """Eksik izin kurallarını listeler; uygula ise yazılacak dosyaları da döner."""
-    ev = Path.home()
     if istemci == "claude":
-        dosyalar = [(ev / ".claude" / "settings.json", (), ("permissions",))]
+        dosyalar = [(_ayar_klasoru("claude") / "settings.json", (), ("permissions",))]
     else:
-        dosyalar = [d for d in _antigravity_ayarlari(ev) if d[0].exists()]
+        dosyalar = [d for d in _antigravity_ayarlari() if d[0].exists()]
         if not dosyalar:
             return ["No Antigravity settings file found. Open Antigravity once, then run this command again to set permissions."], []
     satirlar: list[str] = []
@@ -695,7 +734,7 @@ def _izin_kur(istemci: str, uygula: bool) -> tuple[list[str], list[tuple[Path, b
 
 def _claude_eklentisi() -> list[str]:
     """Eklenti kurulu değilse `claude plugin` komutlarıyla kurar."""
-    eklentiler = Path.home() / ".claude" / "plugins"
+    eklentiler = _ayar_klasoru("claude") / "plugins"
 
     def kayitlar(ad: str) -> dict[str, Any]:
         return _json_oku(eklentiler / ad) if (eklentiler / ad).exists() else {}
@@ -727,12 +766,12 @@ def _claude_eklentisi() -> list[str]:
 
 
 def _bulunan_istemciler() -> list[str]:
-    ev = Path.home()
-    gemini = ev / ".gemini"  # tek başına Gemini CLI'a da ait olabilir
+    gemini = _ayar_klasoru("antigravity")  # tek başına Gemini CLI'a da ait olabilir
     izler = {
-        "claude": ("claude", [ev / ".claude"]),
+        "claude": ("claude", [_ayar_klasoru("claude")]),
         "antigravity": ("agy", [gemini / "config", gemini / "antigravity-cli"]),
-        "codex": ("codex", [ev / ".codex"]),
+        "codex": ("codex", [_ayar_klasoru("codex")]),
+        "copilot": ("copilot", [_ayar_klasoru("copilot")]),
     }
     return [ad for ad, (komut, klasorler) in izler.items() if shutil.which(komut) or any(k.is_dir() for k in klasorler)]
 
@@ -741,7 +780,7 @@ def kur_hepsi(istemci: str | None, izin_ver: bool) -> tuple[bool, str]:
     """Adı verilen istemciyi, ad yoksa bu bilgisayarda bulunanların hepsini kurar. Biri hata verse de diğerleri sürer."""
     istemciler = [istemci] if istemci else _bulunan_istemciler()
     if not istemciler:
-        raise db.MasaHatasi("No supported client found (Claude Code, Antigravity or Codex). Install one, then run debate setup again.")
+        raise db.MasaHatasi("No supported client found (Claude Code, Antigravity, Codex or Copilot CLI). Install one, then run debate setup again.")
     tamam = True
     bolumler = []
     for ad in istemciler:
@@ -759,13 +798,14 @@ def kur(istemci: str, izin_ver: bool = False) -> str:
     satirlar: list[str] = []
     yazilacak: list[tuple[Path, bytes]] = []
     if istemci in ISTEMCILER:  # Claude Code'da sunucuyu eklenti getirir
-        parcalar, kayit = ISTEMCILER[istemci]
-        yol = Path.home().joinpath(*parcalar)
+        ad, kayit = ISTEMCILER[istemci]
+        yol = _ayar_klasoru(istemci) / ad
         try:
             ham = yol.read_bytes() if yol.exists() else b""
             yeni = kayit(ham, _mcp_komutu())
             icerik = ham if yeni is None else yeni
             eksik = _codex_eksikleri(icerik) if istemci == "codex" else []
+            beceri = _copilot_becerisi(icerik) if istemci == "copilot" else None
             if eksik and izin_ver:
                 icerik = _codex_izin_ekle(icerik, eksik)
         except ValueError as e:
@@ -778,7 +818,12 @@ def kur(istemci: str, izin_ver: bool = False) -> str:
             satirlar += _kural_satirlari(istemci, yol, [f"{arac}: approve" for arac in eksik], izin_ver)
         if icerik != ham:
             yazilacak.append((yol, icerik))
-    if istemci != "codex":
+        if beceri:
+            satirlar.append(f"Added a skill at {_copilot_beceri_yolu()}, so plain `copilot` can join debates")
+            yazilacak.append((_copilot_beceri_yolu(), beceri.encode("utf-8")))
+    if istemci == "copilot" and izin_ver:
+        satirlar.append("Copilot CLI stores approvals per folder: approve the debate-table tools once when it asks.")
+    if istemci in ("claude", "antigravity"):
         izin_satirlari, izin_dosyalari = _izin_kur(istemci, izin_ver)
         if istemci == "claude":
             satirlar += _claude_eklentisi()

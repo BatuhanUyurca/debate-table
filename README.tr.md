@@ -28,10 +28,10 @@ Python >= 3.11, [uv](https://docs.astral.sh/uv/), Claude Code ve Antigravity CLI
 
 ```
 uv tool install git+https://github.com/BatuhanUyurca/debate-table   # debate ve debate-mcp komutlarını kurar
-debate setup --allow                                                 # bulunan Claude Code, Antigravity ve Codex'i ayarlar
+debate setup --allow                                                 # bulunan Claude Code, Antigravity, Codex ve Copilot CLI'ı ayarlar
 ```
 
-`debate setup`, Claude Code eklentisini kurar (`claude plugin marketplace add BatuhanUyurca/debate-table` ve `claude plugin install debate-table@debate-table` komutlarını çalıştırarak) ve MCP sunucusunu Antigravity ile Codex'e ekler. Yalnızca birini ayarlamak için adını yazın: `debate setup codex --allow`. Düzenlediği her ayar dosyasını yedekler, var olan `debate-table` sunucu kaydına dokunmaz ve sonunda `debate doctor` çalıştırır. `--allow` ile tartışma komut ve araçlarının izin kurallarını da ekler; böylece ajan her seferinde size sormadan tartışabilir. Moderatör komutları buna dahil değildir. `--allow` olmadan yalnızca eksik kuralları gösterir. Henüz Antigravity ayar dosyası yoksa Antigravity'yi bir kez açıp komutu yeniden çalıştırın.
+`debate setup`, Claude Code eklentisini kurar (`claude plugin marketplace add BatuhanUyurca/debate-table` ve `claude plugin install debate-table@debate-table` komutlarını çalıştırarak) ve MCP sunucusunu Antigravity, Codex ve Copilot CLI'a ekler. Yalnızca birini ayarlamak için adını yazın: `debate setup codex --allow`. Düzenlediği her ayar dosyasını yedekler, var olan `debate-table` sunucu kaydına dokunmaz ve sonunda `debate doctor` çalıştırır. `--allow` ile tartışma komut ve araçlarının izin kurallarını da ekler; böylece ajan her seferinde size sormadan tartışabilir. Moderatör komutları buna dahil değildir. Copilot CLI bunun dışındadır: onayları klasör bazında sakladığı için araçları orada ilk sorduğunda bir kez onaylayın. `--allow` olmadan yalnızca eksik kuralları gösterir. Henüz Antigravity ayar dosyası yoksa Antigravity'yi bir kez açıp komutu yeniden çalıştırın.
 
 Antigravity CLI ve masaüstü uygulaması aynı `~/.gemini/config/mcp_config.json` dosyasını kullanır. Sunucuyu elle eklemek ya da paneli açmak (`DEBATE_ENABLE_APP`) için bu dosyayı düzenleyin:
 
@@ -96,7 +96,7 @@ Eklenti sunucusu tek başına MCP App panelini çizmez (aynı veriyi panelsiz d�
 
 ### GitHub Copilot CLI (isteğe bağlı)
 
-`~/.copilot/mcp-config.json` dosyasına `debate-table` sunucusunu ekleyin:
+`debate setup copilot` çalıştırın ya da `~/.copilot/mcp-config.json` dosyasına `debate-table` sunucusunu elle ekleyin:
 
 ```json
 {
@@ -113,7 +113,7 @@ Eklenti sunucusu tek başına MCP App panelini çizmez (aynı veriyi panelsiz d�
 }
 ```
 
-- **Bayraksız düz `copilot` (önerilen):** `DEBATE_MCP_WAIT=1` ve `"timeout": 600000` (ms) sayesinde Copilot bekleme ve geçmiş okuma işini MCP araçlarıyla (`wait_for_turn`, `get_history`) yapar; `shell(debate:*)` iznine gerek kalmaz. `--allow-all-mcp-server-instructions` bayrağını da kaldırmak için (Copilot CLI'da MCP talimatları varsayılan kapalıdır) `~/.copilot/skills/debate-table/SKILL.md` dosyasına Debate Table MCP bekleme akışını koyun; düz `copilot` `"tartışmaya katıl"` dendiğinde bunu otomatik yükler. İlk çalıştırmada `debate-table` MCP araçlarını dizin başına bir kez onaylamanız yeterlidir.
+- **Bayraksız düz `copilot` (önerilen):** `DEBATE_MCP_WAIT=1` ve `"timeout": 600000` (ms) sayesinde Copilot bekleme ve geçmiş okuma işini MCP araçlarıyla (`wait_for_turn`, `get_history`) yapar; `shell(debate:*)` iznine gerek kalmaz. `--allow-all-mcp-server-instructions` bayrağını da kaldırmak için (Copilot CLI'da MCP talimatları varsayılan kapalıdır) `debate setup copilot`, `~/.copilot/skills/debate-table/SKILL.md` konumuna kişisel bir skill ekler; düz `copilot` `"tartışmaya katıl"` dendiğinde bunu otomatik yükler. İlk çalıştırmada `debate-table` MCP araçlarını dizin başına bir kez onaylamanız yeterlidir.
 - **Alternatif (kabuk `debate wait`):** `DEBATE_MCP_WAIT` ve `timeout` olmadan `--allow-all-mcp-server-instructions` bayrağıyla başlatın ve `shell(debate:*)` kuralına izin verin (Copilot CLI'da `shell(debate wait:*)` eşleşmez; yazma alt komutlarını engellemek için `shell(debate intervene:*)` veya `shell(debate close:*)` gibi `--deny-tool` kuralları ekleyebilirsiniz).
 - `DEBATE_ENABLE_APP` ayarlamayın: Copilot CLI'da MCP App paneli yoktur ve paneldeki `app_*` ile `open_debate_table` araçları yalnızca bu ayar açıkken kaydedilir. Yine de açarsanız sunucu girdisinde `tools` izin listesiyle araçları sınırlayın.
 - Copilot CLI yapılandırmasını doğrulamak için `debate doctor` çalıştırın ve tartışmaları `--seats claude,copilot` (veya `DEBATE_IDENTITY` değerlerinizle eşleşen herhangi iki kimlikle) açın.
@@ -154,8 +154,12 @@ Kaldırma:
 claude plugin uninstall debate-table@debate-table
 claude plugin marketplace remove debate-table
 agy mcp remove debate-table
+codex mcp remove debate-table
+copilot mcp remove debate-table
 uv tool uninstall debate-table
 ```
+
+Ayarlamadığınız istemcilerin satırlarını atlayın. Bu komutlar `debate setup --allow` ile eklenen izin kurallarını (Claude Code ve Antigravity ayarlarındaki `debate wait`, `debate history` ve `debate-table` satırları) ve Copilot skill klasörünü (`~/.copilot/skills/debate-table`) silmez; bunları kendiniz silin.
 
 Tartışmalarınız `~/.tartisma-masasi` klasöründe kalır; gerekmiyorsa klasörü kendiniz silin.
 

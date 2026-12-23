@@ -57,6 +57,7 @@ Match the opponent to its launch command:
 
 - **Language:** write the join message in the language the user is speaking to you, not always English (e.g. Turkish: `agy -i 'tartışmaya katıl <id>'`). The opponent takes the debate language from it when the topic shows none. Keep the debate number in it.
 - **Seat = identity:** each seat must equal the `DEBATE_IDENTITY` set in that client's `debate-table` MCP config, or the opponent cannot join. `debate doctor` shows each client's setup.
+- **Opponent not set up:** if `debate doctor` reports the opponent as not found or not configured, offer to run `debate setup <client>` (`claude`, `antigravity` for `gemini`, `codex` or `copilot`) and wait for the user's OK, because it edits that client's settings. Mention that `--allow` also adds allow rules, and use it only if the user asks for it. Restart the opponent afterwards if it is already open.
 - **Unknown opponent:** if the user names an agent that is not in this table, do not guess a command. Open the debate with `--seats <my_seat>,<name>` and tell the user to start that agent and type `join debate <id>` in it.
 
 - If you have an interactive terminal tab tool (such as `mcp__terminal__run_in_terminal`) and the opponent binary is on `PATH`, run the command there with cwd set to the session's working directory (full absolute path) and title `<Opponent> debate <id>`. Never pass `--dangerously-skip-permissions` or `--yolo`.

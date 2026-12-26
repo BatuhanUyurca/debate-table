@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import threading
 import time
@@ -349,11 +350,11 @@ def test_cli_doctor_ajan_kurulumu(tmp_path, monkeypatch, capsys):
     cikti = doktor()
     assert "[WARN] Antigravity MCP: debate-table is not configured" in cikti
     assert "[WARN] Antigravity app sandbox" in cikti
-    assert "command(regex:debate wait( .*)?)" in cikti
+    assert "command(regex:debate wait( [A-Za-z0-9 _-]*)?)" in cikti
     assert f"write_file({veri_klasoru.resolve().as_posix()})" in cikti
 
     # Önerilen kurallar eklenince uyarı kalkar; ayarın kendisi değişmez
-    komutlar = ["command(regex:debate wait( .*)?)", "command(regex:debate history( .*)?)"]
+    komutlar = ["command(regex:debate wait( [A-Za-z0-9 _-]*)?)", "command(regex:debate history( [A-Za-z0-9 _-]*)?)"]
     yaz(app_yolu, app_ayari(*komutlar, "mcp(debate-table/submit_proposal)", f"write_file({veri_klasoru.resolve()})"))
     cikti = doktor()
     assert "[WARN] Antigravity app permissions" in cikti
@@ -1009,3 +1010,13 @@ def test_cli_setup_ve_doctor_ozel_ayar_klasorlerini_kullanir(tmp_path, monkeypat
         assert not (tmp_path / "ev" / f".{istemci}").exists()
     cikti = capsys.readouterr().out
     assert "[OK] Codex CLI MCP" in cikti and "[OK] Copilot CLI MCP" in cikti
+
+
+def test_onerilen_antigravity_kurali_zincirlenen_komuta_uymaz():
+    kurallar = [k for k in cli._antigravity_eksikleri({}, (), ("permissions",)) if k.startswith("command(")]
+    for komut, kural in zip(("debate wait", "debate history"), kurallar, strict=True):
+        desen = kural.removeprefix("command(regex:").removesuffix(")")
+        for ek in ("", " 5", " 5 --after 12 --identity gemini", " --max-wait 60"):
+            assert re.fullmatch(desen, komut + ek), ek
+        for ek in ("; x", " 5; x", " 5 && x", " 5 | x", " 5\nx", " $(x)", " `x`", " 5 > x"):
+            assert not re.fullmatch(desen, komut + ek), ek

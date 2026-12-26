@@ -245,7 +245,8 @@ def _izin_listesi(veri: dict[str, Any], izin_yolu: tuple[str, ...]) -> list[str]
 def _antigravity_eksikleri(veri: dict[str, Any], kok: tuple[str, ...], izin_yolu: tuple[str, ...]) -> list[str]:
     """Tartışma için gereken ama ayarda bulunmayan izin kuralları."""
     izinler = _izin_listesi(veri, izin_yolu)
-    eksik = [f"command(regex:{k}( .*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
+    # `.*` olsaydı `debate wait 5; <başka komut>` satırına da izin verirdi.
+    eksik = [f"command(regex:{k}( [A-Za-z0-9 _-]*)?)" for k in ("debate wait", "debate history") if not _komut_izni_var(izinler, k)]
     # Ajanın yapabildiği her eylem aynı adlı bir MCP aracıdır.
     eksik += [f"mcp(debate-table/{arac})" for arac in db.SABLONLAR if not _mcp_izni_var(izinler, arac)]
     klasor = db.db_yolu().resolve().parent

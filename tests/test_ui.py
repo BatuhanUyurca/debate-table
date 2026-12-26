@@ -274,13 +274,7 @@ def test_etag_ve_304_not_modified(tmp_path, monkeypatch):
         sunucu.server_close()
 
 
-def test_templates_ve_baglamla_tartisma_acma(adres):
-    kod, govde = _istek(adres + "/api/templates")
-    assert kod == 200
-    sablonlar = json.loads(govde)
-    assert set(sablonlar) == set(db.TARTISMA_SABLONLARI)
-    assert sablonlar["architecture"]["label_en"] == "Architecture Decision"
-
+def test_sablon_ve_baglamla_tartisma_acma(adres):
     kod, govde = _istek(
         adres + "/api/debates",
         {

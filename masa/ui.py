@@ -43,14 +43,6 @@ def _etag_eslesir(baslik: str | None, etag: str) -> bool:
     return False
 
 
-def _metin_listesi_dogrula(deger: Any, alan: str) -> list[str] | None:
-    if deger is None:
-        return None
-    if not isinstance(deger, list) or not all(isinstance(x, str) for x in deger):
-        raise ValueError(f"'{alan}' must be a list of strings.")
-    return deger
-
-
 class Isleyici(BaseHTTPRequestHandler):
     server: Sunucu
     timeout = 10  # yavaş veya kopuk istemci iş parçacığını sonsuza dek kilitlemesin
@@ -112,8 +104,6 @@ class Isleyici(BaseHTTPRequestHandler):
             if yol in STATIK:
                 ad, tur = STATIK[yol]
                 return self._gonder(200, (files("masa") / "web" / ad).read_bytes(), tur)
-            if yol == "/api/templates":
-                return self._json(200, db.TARTISMA_SABLONLARI)
             if yol == "/api/debates":
                 return self._json_etag(db.tartismalar())
             if m := re.fullmatch(r"/api/debates/(\d+)", yol):
@@ -145,31 +135,6 @@ class Isleyici(BaseHTTPRequestHandler):
             yol = urlsplit(self.path).path
             if yol == "/api/debates":
                 ham_tur = veri.get("max_rounds")
-                if ham_tur is None:
-                    turlar = db.VARSAYILAN_TUR
-                elif isinstance(ham_tur, bool) or not isinstance(ham_tur, int):
-                    raise ValueError("max_rounds must be an integer between 2 and 10.")
-                else:
-                    turlar = ham_tur
-                ham_baglam = veri.get("context")
-                if ham_baglam is None:
-                    baglam = ""
-                elif not isinstance(ham_baglam, str):
-                    raise ValueError("'context' must be a string.")
-                else:
-                    baglam = ham_baglam
-                ham_sablon = veri.get("template")
-                if ham_sablon is None:
-                    sablon = ""
-                elif not isinstance(ham_sablon, str):
-                    raise ValueError("'template' must be a string.")
-                else:
-                    sablon = ham_sablon
-                dosyalar = _metin_listesi_dogrula(veri.get("context_files"), "context_files")
-                kisitlar = _metin_listesi_dogrula(veri.get("constraints"), "constraints")
-                koltuklar = _metin_listesi_dogrula(veri.get("seats"), "seats")
-                if koltuklar is not None and len(koltuklar) != 2:
-                    raise ValueError("'seats' must be a list of 2 strings.")
                 ham_adim = veri.get("step_mode")
                 if ham_adim is None:
                     adim_modu = False
@@ -179,13 +144,13 @@ class Isleyici(BaseHTTPRequestHandler):
                     adim_modu = ham_adim
                 did = db.tartisma_ac(
                     veri.get("topic"),
-                    turlar,
+                    db.VARSAYILAN_TUR if ham_tur is None else ham_tur,
                     adim_modu,
-                    seats=koltuklar,
-                    context=baglam,
-                    context_files=dosyalar,
-                    template=sablon,
-                    constraints=kisitlar,
+                    seats=veri.get("seats"),
+                    context=veri.get("context"),
+                    context_files=veri.get("context_files"),
+                    template=veri.get("template"),
+                    constraints=veri.get("constraints"),
                 )
                 return self._json(200, {"id": did})
             m = re.fullmatch(r"/api/debates/(\d+)/(moderator|pause|resume|close|delete|decision)", yol)

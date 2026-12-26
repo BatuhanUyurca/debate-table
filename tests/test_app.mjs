@@ -1079,7 +1079,7 @@ test("mcp_bridge.js transport yonlendirmesi: GET, POST, el sikisma bekleme ve ha
       const { name, arguments: args } = msg.params;
       let result;
       if (name === "app_list_debates") {
-        result = { content: [{ type: "text", text: JSON.stringify({ ok: true, debates: [], templates: { tradeoff: { label: "Trade-off" } } }) }] };
+        result = { content: [{ type: "text", text: JSON.stringify({ ok: true, debates: [] }) }] };
       } else if (name === "app_get_debate") {
         result = args.debate_id === 999
           ? { structuredContent: { ok: false, error: "Debate not found" } }
@@ -1098,7 +1098,7 @@ test("mcp_bridge.js transport yonlendirmesi: GET, POST, el sikisma bekleme ve ha
       queueMicrotask(() => hosttanGonder({ jsonrpc: "2.0", id: msg.id, result }));
     };
 
-    assert.deepEqual(duz(await kopru.transport("/api/templates")), { tradeoff: { label: "Trade-off" } });
+    assert.deepEqual(duz(await kopru.transport("/api/debates")), []); // structuredContent yok: metinden cozulur
     assert.deepEqual(duz(await kopru.transport("/api/debates/7")), { id: 7, topic: "OK" });
     assert.deepEqual(duz(await kopru.transport("/api/debates", { topic: "T", max_rounds: 3 })), { id: 42 });
     assert.deepEqual(duz(await kopru.transport("/api/debates/7/moderator", { kind: "question", text: "Why?", reply_to: null })), { id: 101 });
@@ -1523,4 +1523,14 @@ test("vurgula tek mesaj ve zincir vurgusunu birbirinin yerine koyar", () => {
   assert.deepEqual([...vurgulu], ["m2"]);
   mod.exports.vurgula(null, null);
   assert.equal(vurgulu.size, 0);
+});
+
+test("adrMarkdown final kurali CLI ile ayni", () => {
+  // Ayni ornekler test_export.py'de disa_aktar_adr ile sinanir.
+  const ornekler = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "adr_final.json"), "utf8"));
+  for (const x of ornekler) {
+    const adr = app.adrMarkdown(x.debate, "en");
+    assert.equal(adr.includes("FINAL-METNI"), x.final !== null, x.ad);
+    assert.equal(adr.includes("## Final Proposal (Rejected)"), x.final === "rejected", x.ad);
+  }
 });

@@ -91,7 +91,6 @@ const METIN = {
 };
 const ALANLAR = ["proposal", "assumptions", "risks", "falsification"];
 const VARSAYILAN_KOLTUKLAR = ["claude", "gemini"];
-const AJANLAR = VARSAYILAN_KOLTUKLAR;
 const SABLON_ANAHTARLARI = ["architecture", "critique", "tradeoff"];
 const YOKLAMA_ACIK_MS = 2000;
 const YOKLAMA_GIZLI_MS = 15000;
@@ -119,6 +118,8 @@ let yenilemeHatasi = false;
 const etaglar = new Map();
 let yoklamaZamanlayici = null;
 let kararNotuKirli = false, kararNotuTartismaId = null, kararNotuTemizlendi = false;
+// Kaydedilmemiş karar notları: başka tartışmaya geçip dönünce yazılan kaybolmasın.
+const kararTaslaklari = new Map();
 let katlamaAsamasi = "", zincirId = null, isaretliId = null;
 const filtre = { q: "", yazar: "", tur: "" };
 const $ = (id) => document.getElementById(id);
@@ -1046,9 +1047,9 @@ function ciz(d) {
     const alan = $("kararNotu");
     if (kararNotuTartismaId !== d.id) {
       kararNotuTartismaId = d.id;
-      kararNotuKirli = false;
+      kararNotuKirli = kararTaslaklari.has(d.id);
       kararNotuTemizlendi = false;
-      alan.value = d.decision_note || "";
+      alan.value = kararTaslaklari.get(d.id) ?? (d.decision_note || "");
     } else if (!kararNotuKirli && document.activeElement !== alan) {
       alan.value = d.decision_note || "";
     }
@@ -1359,7 +1360,11 @@ function baslat() {
       } catch (err) { $("hata").textContent = err.message; }
     });
   });
-  $("kararNotu").addEventListener("input", () => { kararNotuKirli = true; kararNotuTemizlendi = false; });
+  $("kararNotu").addEventListener("input", (e) => {
+    kararNotuKirli = true;
+    kararNotuTemizlendi = false;
+    if (kararNotuTartismaId != null) kararTaslaklari.set(kararNotuTartismaId, e.target.value);
+  });
   $("kararNotu").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("kararNotuForm").requestSubmit();
   });
@@ -1373,6 +1378,9 @@ function baslat() {
       $("hata").textContent = "";
       try {
         const r = await api(`/api/debates/${did}/decision`, { note: $("kararNotu").value });
+        kararTaslaklari.delete(did);
+        etaglar.delete(`/api/debates/${did}`);
+        if (son?.id !== did) return; // kayıt sürerken başka tartışmaya geçildi: onun notunu ezme
         kararNotuKirli = false;
         kararNotuTartismaId = did;
         kararNotuTemizlendi = !r.decision_at;
@@ -1380,7 +1388,6 @@ function baslat() {
         $("kararNotuBilgi").textContent = r.decision_at
           ? `${t("decisionSaved")}: ${zamanBicimle(r.decision_at)}`
           : t("decisionCleared");
-        etaglar.delete(`/api/debates/${did}`);
         yenile();
       } catch (err) { $("hata").textContent = err.message; }
     });
@@ -1553,7 +1560,7 @@ if (typeof document !== "undefined") {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    METIN, ALANLAR, VARSAYILAN_KOLTUKLAR, AJANLAR, SABLON_ANAHTARLARI,
+    METIN, ALANLAR, VARSAYILAN_KOLTUKLAR, SABLON_ANAHTARLARI,
     YOKLAMA_ACIK_MS, YOKLAMA_GIZLI_MS, DEGISMEDI, AgHatasi,
     varsayilanDil, yoklamaAraligi, api, secDebate, yas, bagli,
     koltuklar, varsayilanKoltukMu, kimlikSinifi, veriImzasi, listeImzasi,

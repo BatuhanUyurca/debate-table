@@ -49,6 +49,25 @@ def _son_final_ve_yanit(
     return son_final, None
 
 
+def _gecerli_final(gorunum: dict[str, Any]) -> dict[str, Any] | None:
+    """ADR'ye giren final: reddedilip tartışmaya dönülen eski final sayılmaz.
+
+    app.js'teki `aktifFinal` ile aynı kural; ikisi tests/adr_final.json ile sınanır.
+    """
+    durum = gorunum.get("status")
+    if durum in ("blind", "debating"):
+        return None
+    mesajlar = list(gorunum.get("messages") or [])
+    son_final, yanit = _son_final_ve_yanit(mesajlar)
+    if son_final is None or durum in ("final_proposed", "closed"):
+        return son_final
+    if yanit is not None and not (yanit.get("body") or {}).get("approve"):
+        konusmalar = sum(1 for m in mesajlar if m.get("kind") in ("argument", "final"))
+        if mesajlar[-1] is not yanit or 2 + konusmalar // 2 <= gorunum["max_rounds"]:
+            return None
+    return son_final
+
+
 def _gonderen_adi(gonderen: str) -> str:
     if gonderen == "user":
         return "Moderator"
@@ -367,8 +386,9 @@ def disa_aktar_adr(gorunum: dict[str, Any]) -> str:
         satirlar.append("")
 
     # Final özeti: 3 parçalı yapısal veya eski tek-metin final
-    son_final, son_yanit = _son_final_ve_yanit(mesajlar)
+    son_final = _gecerli_final(gorunum)
     if son_final is not None:
+        _, son_yanit = _son_final_ve_yanit(mesajlar)
         body = son_final.get("body") or {}
         reddedildi = son_yanit is not None and not (son_yanit.get("body") or {}).get("approve")
         yapisal, agreed, disagreements, user_decisions = _yapisal_final(body)
@@ -429,7 +449,7 @@ def disa_aktar_adr(gorunum: dict[str, Any]) -> str:
     else:
         satirlar.append("## Agreed")
         satirlar.append("")
-        satirlar.append("_No final summary proposed yet._")
+        satirlar.append("_No final summary._")
         satirlar.append("")
         satirlar.append("## Disagreements")
         satirlar.append("")

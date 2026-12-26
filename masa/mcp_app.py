@@ -19,7 +19,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 
-from . import db, export
+from . import db
 
 APP_URI = "ui://debate-table/app.html"
 APP_MIME = "text/html;profile=mcp-app"
@@ -259,17 +259,6 @@ def app_save_decision(debate_id: int, note: str) -> CallToolResult:
     return _app_calistir(lambda: db.karar_notu_yaz(debate_id, note))
 
 
-def app_export_debate(debate_id: int, format: str = "adr") -> CallToolResult:
-    """Export a debate as Markdown (`md`), JSON (`json`), or ADR (`adr`)."""
-
-    def _aktar() -> dict[str, Any]:
-        gorunum = db.kullanici_gorunumu(debate_id)
-        icerik = export.disa_aktar(gorunum, format)
-        return {"format": format, "content": icerik}
-
-    return _app_calistir(_aktar)
-
-
 def mcp_app_kaydet(sunucu: MCPServer) -> None:
     """Debate Table MCP App kaynağını ve araçlarını verilen MCPServer örneğine kaydeder."""
     sunucu.resource(
@@ -290,6 +279,5 @@ def mcp_app_kaydet(sunucu: MCPServer) -> None:
         app_moderator_write,
         app_debate_action,
         app_save_decision,
-        app_export_debate,
     ):
         sunucu.add_tool(arac, meta=_APP_GIZLI_META)

@@ -305,12 +305,37 @@ def test_moderatore_yanit_duraklatilmis_tartismada_reddedilir(yol):
     _kor_tur(yol, did)
     soru = db.moderator_yaz(did, "question", "neden?", yol=yol)
     db.duraklat(did, True, yol=yol)
-    with pytest.raises(db.MasaHatasi, match="paused") as e:
+    with pytest.raises(db.MasaHatasi, match="paused.*Wait again.*resend") as e:
         db.moderatore_yanit(did, "claude", soru, soru, "çünkü", yol=yol)
     assert not isinstance(e.value, db.BayatYazma)
 
     db.duraklat(did, False, yol=yol)
     assert db.moderatore_yanit(did, "claude", soru, soru, "çünkü", yol=yol) > soru
+
+
+def test_duraklatmada_gorulen_soru_devam_edince_yeniden_verilir(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    _kor_tur(yol, did)
+    db.duraklat(did, True, yol=yol)
+    soru = db.moderator_yaz(did, "question", "neden?", yol=yol)
+    ilk = _bekle(yol, did, "claude", soru - 1)
+    assert ilk["state"] == "moderator" and [m["id"] for m in ilk["messages"]] == [soru]
+
+    db.duraklat(did, False, yol=yol)
+    d = _bekle(yol, did, "claude", ilk["next_after"])
+    assert d["action"] == "moderator_reply" and d["next_after"] == soru
+    assert [m["id"] for m in d["messages"]] == [soru]
+    db.moderatore_yanit(did, "claude", soru, soru, "çünkü", yol=yol)
+    assert _bekle(yol, did, "claude", soru)["messages"] == []
+
+
+def test_sqlite_sinirini_asan_numara_bulunamadi_der(yol):
+    did = db.tartisma_ac("konu", yol=yol)
+    for is_ in (lambda: db.kullanici_gorunumu(2**63, yol=yol), lambda: db.kapat(-(10**30), yol=yol)):
+        with pytest.raises(db.MasaHatasi, match="Debate not found"):
+            is_()
+    with pytest.raises(db.MasaHatasi, match="must target an agent message"):
+        db.moderator_yaz(did, "objection", "x", reply_to=2**63, yol=yol)
 
 
 def test_adim_modu_reddedilen_erken_finalde_tur_sonunda_duraklatir(yol):
@@ -975,7 +1000,6 @@ def test_ozel_koltuk_tam_yasam_dongusu(yol):
 
 def test_koltuk_ve_kimlik_dogrulama_hatalari(yol):
     assert db.VARSAYILAN_KOLTUKLAR == ("claude", "gemini")
-    assert db.AJANLAR == db.VARSAYILAN_KOLTUKLAR
     assert db.koltuklari_dogrula(None) == ("claude", "gemini")
     assert db.koltuklari_dogrula(["codex", "gpt-5_mini"]) == ("codex", "gpt-5_mini")
     assert db.kimlik_dogrula(" codex ") == "codex"

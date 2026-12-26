@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import json
-import math
 import os
 import sqlite3
 import sys
@@ -105,32 +104,6 @@ def _ortam_acik(ad: str) -> bool:
     return os.environ.get(ad, "").strip().lower() in _TRUTHY_DEGERLER
 
 
-def _aktif_id(debate_id: int | None) -> int:
-    if debate_id is not None:
-        return debate_id
-    aktif = db.aktif_tartismalar()
-    if not aktif:
-        raise db.MasaHatasi("No active debate.")
-    if len(aktif) > 1:
-        liste = "; ".join(f"#{d['id']} {d['topic'][:50]}" for d in aktif)
-        raise db.MasaHatasi(f"Several active debates ({liste}). Pass the debate id.")
-    return aktif[0]["id"]
-
-
-def _gecmis_zenginlestir(veri: dict[str, Any]) -> dict[str, Any]:
-    sablon = veri.get("template") or ""
-    rehber = (
-        db.TARTISMA_SABLONLARI[sablon]["guidance"]
-        if sablon in db.TARTISMA_SABLONLARI
-        else ""
-    )
-    return {
-        **veri,
-        "debate_template": sablon,
-        "debate_template_guidance": rehber,
-    }
-
-
 def _calistir(is_: Callable[[], dict[str, Any]]) -> str:
     try:
         return json.dumps({"ok": True, **is_()}, ensure_ascii=False)
@@ -222,16 +195,8 @@ async def _bekle_async(
 ) -> dict[str, Any]:
     if isinstance(after, bool) or not isinstance(after, int) or after < 0:
         raise db.MasaHatasi("after must be a non-negative integer.")
-    if (
-        isinstance(max_wait, bool)
-        or not isinstance(max_wait, (int, float))
-        or not math.isfinite(max_wait)
-        or max_wait < 0
-    ):
-        raise db.MasaHatasi("max_wait must be a finite non-negative number.")
-
-    did = _aktif_id(debate_id)
-    en_fazla = min(float(max_wait), _MAX_BEKLEME_SN)
+    en_fazla = min(db.bekleme_suresi_dogrula(max_wait), _MAX_BEKLEME_SN)
+    did = db.tartisma_sec(debate_id)
     bitis = time.monotonic() + en_fazla
     son_nabiz: float | None = None
     while True:
@@ -271,7 +236,7 @@ async def wait_for_turn(
 
 def get_history(debate_id: int | None = None) -> str:
     """Read the full debate history visible to you (read-only)."""
-    return _calistir(lambda: _gecmis_zenginlestir(db.gecmis(_aktif_id(debate_id), _kimlik())))
+    return _calistir(lambda: db.gecmis(db.tartisma_sec(debate_id), _kimlik()))
 
 
 def sunucu_olustur(kimlik: str | None = None) -> MCPServer:

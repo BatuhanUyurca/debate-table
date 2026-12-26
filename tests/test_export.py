@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -302,3 +303,11 @@ def test_disa_aktar_adr_reddedilen_finali_onayli_gibi_gostermez(tmp_path):
     assert "Rejected. Reason: Riskler eksik." in adr
     assert "### Proposed Agreed" in adr
     assert "\n## Agreed\n" not in adr
+
+
+def test_adr_final_kurali_arayuzle_ayni():
+    # Aynı örnekler test_app.mjs'te adrMarkdown ile sınanır.
+    for x in json.loads((Path(__file__).parent / "adr_final.json").read_text(encoding="utf-8")):
+        adr = export.disa_aktar_adr(x["debate"])
+        assert ("FINAL-METNI" in adr) == (x["final"] is not None), x["ad"]
+        assert ("## Final Proposal (Rejected)" in adr) == (x["final"] == "rejected"), x["ad"]

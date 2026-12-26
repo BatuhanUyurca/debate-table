@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from masa import cli, db
+from masa import cli, db, kurulum
 
 ONERI = {"proposal": "p", "assumptions": "a", "risks": "r", "falsification": "f"}
 
@@ -424,9 +424,9 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
     # Eklenti kurulu ama debate-mcp PATH'te değil: uyarı, kritik hata değil
     yaz(eklenti_yolu, {"plugins": {"debate-table@debate-table": []}})
     with monkeypatch.context() as m:
-        m.setattr(cli.shutil, "which", lambda ad: None)
+        m.setattr(kurulum.shutil, "which", lambda ad: None)
         assert "[WARN] Claude Code MCP: debate-mcp is not on PATH" in doktor()
-        m.setattr(cli.shutil, "which", lambda ad: f"/bin/{ad}")
+        m.setattr(kurulum.shutil, "which", lambda ad: f"/bin/{ad}")
         assert "Claude Code MCP" not in doktor()
 
     yaz(eklenti_yolu, "[]")
@@ -466,23 +466,23 @@ def test_cli_doctor_ajan_ek_durumlar_ve_kurallar(tmp_path, monkeypatch, capsys):
     assert "Antigravity CLI sandbox" not in cikti
 
     # Yardımcı kural eşleştiricileri (wildcard, glob, kök dizin, non-Windows önek)
-    assert cli._yazma_izni_var(["write_file(*)"], veri_klasoru)
-    assert cli._yazma_izni_var(["write_file(/)"], veri_klasoru)
-    assert cli._yazma_izni_var(["write_file(C:/)"], veri_klasoru)
-    assert cli._yazma_izni_var([f"write_file({ev.as_posix()}/)"], veri_klasoru)
+    assert kurulum._yazma_izni_var(["write_file(*)"], veri_klasoru)
+    assert kurulum._yazma_izni_var(["write_file(/)"], veri_klasoru)
+    assert kurulum._yazma_izni_var(["write_file(C:/)"], veri_klasoru)
+    assert kurulum._yazma_izni_var([f"write_file({ev.as_posix()}/)"], veri_klasoru)
     # Sandbox'ın tanımadığı biçimler OK sayılmaz
     for yol in ("", "~", "~/.tartisma-masasi", f"{ev.as_posix()}/*", f"{veri_klasoru.as_posix()}/**"):
-        assert not cli._yazma_izni_var([f"write_file({yol})"], veri_klasoru), yol
+        assert not kurulum._yazma_izni_var([f"write_file({yol})"], veri_klasoru), yol
 
-    assert cli._komut_izni_var(["command(*)"], "debate wait")
-    assert cli._komut_izni_var(["command(regex:debate wait.*)"], "debate wait")
-    assert not cli._komut_izni_var(["command(regex:[bozuk)"], "debate wait")
-    assert not cli._komut_izni_var(["command(debate wait*)"], "debate wait")
+    assert kurulum._komut_izni_var(["command(*)"], "debate wait")
+    assert kurulum._komut_izni_var(["command(regex:debate wait.*)"], "debate wait")
+    assert not kurulum._komut_izni_var(["command(regex:[bozuk)"], "debate wait")
+    assert not kurulum._komut_izni_var(["command(debate wait*)"], "debate wait")
 
-    monkeypatch.setattr(cli.sys, "platform", "linux")
-    assert cli._komut_izni_var(["command(debate)"], "debate wait")
-    assert cli._komut_izni_var(["command(debate wait)"], "debate wait")
-    assert not cli._komut_izni_var(["command(deb)"], "debate wait")
+    monkeypatch.setattr(kurulum.sys, "platform", "linux")
+    assert kurulum._komut_izni_var(["command(debate)"], "debate wait")
+    assert kurulum._komut_izni_var(["command(debate wait)"], "debate wait")
+    assert not kurulum._komut_izni_var(["command(deb)"], "debate wait")
 
 
 def test_cli_doctor_salt_okunur_db_sema_surumunu_dogru_raporlar(tmp_path, monkeypatch, capsys):
@@ -506,7 +506,7 @@ def test_cli_doctor_salt_okunur_db_sema_surumunu_dogru_raporlar(tmp_path, monkey
         def close(self):
             self._conn.close()
 
-    monkeypatch.setattr(cli.sqlite3, "connect", lambda *a, **kw: SaltOkunurBaglanti(gercek_connect(*a, **kw)))
+    monkeypatch.setattr(kurulum.sqlite3, "connect", lambda *a, **kw: SaltOkunurBaglanti(gercek_connect(*a, **kw)))
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
     assert "[FAIL] Database:" in out
@@ -788,7 +788,7 @@ def test_cli_setup_kayit_ekler_yedekler_ve_var_olana_dokunmaz(tmp_path, monkeypa
     ev = tmp_path / "ev"
     agy = ev / ".gemini" / "config" / "mcp_config.json"
     codex = ev / ".codex" / "config.toml"
-    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(kurulum, "_mcp_komutu", lambda: sys.executable)
 
     # Dosya yokken: oluşturulur, yedek yok, doctor sonucu temiz
     for istemci, ad in (("antigravity", "Antigravity MCP"), ("codex", "Codex CLI MCP")):
@@ -810,7 +810,7 @@ def test_cli_setup_kayit_ekler_yedekler_ve_var_olana_dokunmaz(tmp_path, monkeypa
     veri = json.loads(agy.read_text(encoding="utf-8"))
     assert veri["a"] == 1 and set(veri["mcpServers"]) == {"diğer", "debate-table"}
     assert codex.read_bytes().startswith(codex_eski)
-    toml = cli._toml_oku(codex)
+    toml = kurulum._toml_oku(codex)
     assert toml["model"] == "x" and set(toml["mcp_servers"]) == {"other", "debate-table"}
     assert toml["mcp_servers"]["debate-table"]["command"] == sys.executable
     capsys.readouterr()
@@ -833,17 +833,17 @@ def test_cli_setup_kayit_ekler_yedekler_ve_var_olana_dokunmaz(tmp_path, monkeypa
 
 
 def test_mcp_komutu_path_yoksa_kurulum_klasorune_bakar(monkeypatch):
-    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: path and f"{path}/{ad}")
-    assert cli._mcp_komutu() == cli.os.path.abspath(f"{cli.Path(sys.executable).parent}/debate-mcp")
-    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: None)
+    monkeypatch.setattr(kurulum.shutil, "which", lambda ad, path=None: path and f"{path}/{ad}")
+    assert kurulum._mcp_komutu() == kurulum.os.path.abspath(f"{kurulum.Path(sys.executable).parent}/debate-mcp")
+    monkeypatch.setattr(kurulum.shutil, "which", lambda ad, path=None: None)
     with pytest.raises(db.MasaHatasi, match="debate-mcp not found"):
-        cli._mcp_komutu()
+        kurulum._mcp_komutu()
 
 
 def test_cli_setup_allow_izinleri_yalnizca_bayrakla_yazar(tmp_path, monkeypatch, capsys):
     ev = tmp_path / "ev"
-    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
-    monkeypatch.setattr(cli, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
+    monkeypatch.setattr(kurulum, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(kurulum, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
     claude = ev / ".claude" / "settings.json"
     app = ev / ".gemini" / "config" / "config.json"
     agy_cli = ev / ".gemini" / "antigravity-cli" / "settings.json"
@@ -902,7 +902,7 @@ def test_cli_setup_allow_izinleri_yalnizca_bayrakla_yazar(tmp_path, monkeypatch,
     assert "submit_proposal: approve" in kur("codex")
     assert codex.read_bytes() == once
     kur("codex", "--allow")
-    araclar = cli._toml_oku(codex)["mcp_servers"]["debate-table"]["tools"]
+    araclar = kurulum._toml_oku(codex)["mcp_servers"]["debate-table"]["tools"]
     assert {ad: a["approval_mode"] for ad, a in araclar.items()} == {
         ad: "prompt" if ad == "post_argument" else "approve" for ad in db.SABLONLAR
     }
@@ -916,17 +916,17 @@ def test_cli_setup_adsiz_bulunan_istemcileri_kurar(tmp_path, monkeypatch, capsys
     komutlar = []
     kod = 0
     yollar = {}
-    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
-    monkeypatch.setattr(cli.shutil, "which", lambda ad, path=None: yollar.get(ad))
+    monkeypatch.setattr(kurulum, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(kurulum.shutil, "which", lambda ad, path=None: yollar.get(ad))
 
     def sahte_run(arg, **kw):
         komutlar.append(arg[1:])
         # Gerçek komut gibi settings.json'a yazar; izinler bunu ezmemeli
         (ev / ".claude").mkdir(parents=True, exist_ok=True)
         (ev / ".claude" / "settings.json").write_text('{"enabledPlugins": {"debate-table@debate-table": true}}', encoding="utf-8")
-        return cli.subprocess.CompletedProcess(arg, kod, "", "ag yok")
+        return kurulum.subprocess.CompletedProcess(arg, kod, "", "ag yok")
 
-    monkeypatch.setattr(cli.subprocess, "run", sahte_run)
+    monkeypatch.setattr(kurulum.subprocess, "run", sahte_run)
 
     # Hiç istemci yok; yalnızca ~/.gemini Antigravity sayılmaz
     (ev / ".gemini").mkdir(parents=True)
@@ -972,7 +972,7 @@ def test_cli_setup_copilot_kayit_ve_skill(tmp_path, monkeypatch, capsys):
     ev = tmp_path / "ev" / ".copilot"
     ayar = ev / "mcp-config.json"
     skill = ev / "skills" / "debate-table" / "SKILL.md"
-    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(kurulum, "_mcp_komutu", lambda: sys.executable)
 
     assert cli.main(["setup", "copilot", "--allow"]) == 0
     cikti = capsys.readouterr().out
@@ -996,8 +996,8 @@ def test_cli_setup_copilot_kayit_ve_skill(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_setup_ve_doctor_ozel_ayar_klasorlerini_kullanir(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_mcp_komutu", lambda: sys.executable)
-    monkeypatch.setattr(cli, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
+    monkeypatch.setattr(kurulum, "_mcp_komutu", lambda: sys.executable)
+    monkeypatch.setattr(kurulum, "_claude_eklentisi", lambda: [])  # gerçek `claude` çalışmasın
     for istemci, degisken, dosya in (
         ("claude", "CLAUDE_CONFIG_DIR", "settings.json"),
         ("codex", "CODEX_HOME", "config.toml"),
@@ -1013,7 +1013,7 @@ def test_cli_setup_ve_doctor_ozel_ayar_klasorlerini_kullanir(tmp_path, monkeypat
 
 
 def test_onerilen_antigravity_kurali_zincirlenen_komuta_uymaz():
-    kurallar = [k for k in cli._antigravity_eksikleri({}, (), ("permissions",)) if k.startswith("command(")]
+    kurallar = [k for k in kurulum._antigravity_eksikleri({}, (), ("permissions",)) if k.startswith("command(")]
     for komut, kural in zip(("debate wait", "debate history"), kurallar, strict=True):
         desen = kural.removeprefix("command(regex:").removesuffix(")")
         for ek in ("", " 5", " 5 --after 12 --identity gemini", " --max-wait 60"):

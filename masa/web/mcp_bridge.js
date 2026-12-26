@@ -72,9 +72,6 @@
       if (temizYol === "/api/debates") {
         return { tool: "app_list_debates", args: {}, donus: (r) => r.debates };
       }
-      if (temizYol === "/api/templates") {
-        return { tool: "app_list_debates", args: {}, donus: (r) => r.templates };
-      }
       const tek = /^\/api\/debates\/(\d+)$/.exec(temizYol);
       if (tek) {
         return { tool: "app_get_debate", args: { debate_id: Number(tek[1]) }, donus: (r) => r.debate };
@@ -115,7 +112,6 @@
     const win = secenek.win || (typeof window !== "undefined" ? window : null);
     const doc = secenek.doc || (typeof document !== "undefined" ? document : null);
     const zamanAsimiMs = Number(secenek.zamanAsimiMs ?? VARSAYILAN_ZAMAN_ASIMI_MS);
-    const onSelect = typeof secenek.onSelect === "function" ? secenek.onSelect : null;
 
     if (!win || !win.parent || typeof win.parent.postMessage !== "function") {
       throw new Error("MCP bridge requires a window with parent.postMessage");
@@ -166,10 +162,6 @@
       if (seciliId == null) return;
       const num = Number(seciliId);
       if (!Number.isFinite(num) || num <= 0) return;
-      if (onSelect) {
-        onSelect(num);
-        return;
-      }
       if (win.__MASA_APP__ && typeof win.__MASA_APP__.secDebate === "function") {
         win.__MASA_APP__.secDebate(num);
       } else {

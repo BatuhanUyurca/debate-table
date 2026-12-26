@@ -325,7 +325,6 @@ def test_mcp_arac_kaydi_ve_sema_dogrulama(monkeypatch):
         "app_moderator_write",
         "app_debate_action",
         "app_save_decision",
-        "app_export_debate",
     }
 
     # stance enum şeması

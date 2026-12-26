@@ -69,7 +69,6 @@ def test_kaynak_ve_arac_ustverisi():
         "app_moderator_write",
         "app_debate_action",
         "app_save_decision",
-        "app_export_debate",
     )
     for ad in app_araclari:
         assert ad in araclar
@@ -265,30 +264,13 @@ def test_app_araclari_uctan_uca_akis():
     assert karar["decision_note"] == "SEP-1865 MCP App ile ilerlenecek."
     assert karar["decision_at"]
 
-    # 7. Dışa aktarma (adr, md, json)
-    adr, _ = _cagir(s, "app_export_debate", {"debate_id": did, "format": "adr"})
-    assert adr["ok"] is True
-    assert adr["format"] == "adr"
-    assert "# ADR: MCP App mimarisi" in adr["content"]
-    assert "SEP-1865 MCP App ile ilerlenecek." in adr["content"]
-
-    md, _ = _cagir(s, "app_export_debate", {"debate_id": did, "format": "md"})
-    assert md["ok"] is True
-    assert md["format"] == "md"
-    assert f"# Debate #{did}: MCP App mimarisi" in md["content"]
-
-    js, _ = _cagir(s, "app_export_debate", {"debate_id": did, "format": "json"})
-    assert js["ok"] is True
-    assert js["format"] == "json"
-    assert json.loads(js["content"])["id"] == did
-
     # Karar notunu temizleme
     temiz, _ = _cagir(s, "app_save_decision", {"debate_id": did, "note": ""})
     assert temiz["ok"] is True
     assert temiz["decision_note"] == ""
     assert temiz["decision_at"] is None
 
-    # 8. Silme
+    # 7. Silme
     assert _cagir(s, "app_debate_action", {"debate_id": did, "action": "delete"})[0] == {"ok": True}
     assert db.tartismalar() == []
 
@@ -320,10 +302,6 @@ def test_app_araclari_hata_durumlari(monkeypatch):
     r_act, _ = _cagir(s, "app_debate_action", {"debate_id": did, "action": "reboot"})
     assert r_act["ok"] is False
     assert "pause, resume, close, delete" in r_act["error"]
-
-    # Geçersiz dışa aktarma biçimi
-    r_exp, _ = _cagir(s, "app_export_debate", {"debate_id": did, "format": "xml"})
-    assert r_exp["ok"] is False and r_exp["error"]
 
     # SQLite hatası yakalanır
     def bozuk(*args, **kwargs):

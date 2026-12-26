@@ -93,6 +93,16 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._degismedi(etag)
         self._gonder(200, govde, "application/json; charset=utf-8", etag=etag)
 
+    def _govdeyi_at(self, uzunluk: int) -> None:
+        """Okunmamış gövdeyle kapanan bağlantı sıfırlanır ve istemci yanıtı göremez."""
+        # shortcut: 16 MB üstünde bağlantı yine kopar, arayüzden o boyut beklenirse artır
+        kalan = min(uzunluk, 16_000_000)
+        try:
+            while kalan > 0 and (parca := self.rfile.read(min(kalan, 65_536))):
+                kalan -= len(parca)
+        except OSError:
+            pass  # yanıt zaten gönderildi
+
     def do_GET(self) -> None:
         if not self._host_ok():
             return self._json(403, {"error": "Invalid host"})
@@ -127,7 +137,8 @@ class Isleyici(BaseHTTPRequestHandler):
             if uzunluk < 0:
                 return self._json(400, {"error": "Invalid Content-Length"})
             if uzunluk > 64_000:
-                return self._json(413, {"error": "Payload too large"})
+                self._json(413, {"error": "Payload too large"})
+                return self._govdeyi_at(uzunluk)
             veri = json.loads(self.rfile.read(uzunluk) or b"{}")
             if not isinstance(veri, dict):
                 return self._json(400, {"error": "Expected a JSON object"})

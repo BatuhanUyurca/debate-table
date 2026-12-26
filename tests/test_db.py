@@ -454,6 +454,26 @@ def test_yaz_transaction_baslamadan_hata_olursa_rollback_maskelemez(yol, monkeyp
         engel.close()
 
 
+def test_okuma_arasina_giren_yazma_karisik_durum_uretmez(yol, monkeypatch):
+    did = db.tartisma_ac("konu", yol=yol)
+    _kor_tur(yol, did)
+    for ajan in ("claude", "gemini"):
+        _konus(yol, did, ajan)
+    son = _bekle(yol, did, "claude")["next_after"]
+    gercek = db._mesajlar
+
+    def araya_yaz(conn, debate_id):
+        # Tartışma satırı okundu; mesajlar okunmadan claude final öneriyor.
+        monkeypatch.setattr(db, "_mesajlar", gercek)
+        db.final_oner(did, "claude", son, "özet", yol=yol)
+        return gercek(conn, debate_id)
+
+    monkeypatch.setattr(db, "_mesajlar", araya_yaz)
+    once = _bekle(yol, did, "gemini")
+    assert (once["state"], once["action"]) == ("wait", None)
+    assert _bekle(yol, did, "gemini")["action"] == "respond_final"
+
+
 def test_eski_sema_step_mode_migrasyonu_ve_user_version(yol):
     # Eski sürüm (v0): step_mode yok, presence FK yok, yetim presence satırı var.
     ham = sqlite3.connect(yol)

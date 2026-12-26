@@ -70,3 +70,49 @@ jobs:
                   proc.kill()
                   proc.wait(timeout=5)
           PY
+      # The install resolves the newest mcp 2.x, not the locked one the tests use.
+      - name: Installed debate-mcp starts and lists its tools
+        timeout-minutes: 2
+        run: |
+          cd "$RUNNER_TEMP"
+          export DEBATE_DB="$RUNNER_TEMP/smoke.db"
+          export DEBATE_IDENTITY=claude
+          uv run --no-project python - "$(uv tool dir --bin)" <<'PY'
+          import json, os, shutil, subprocess, sys
+
+          exe = shutil.which("debate-mcp", path=sys.argv[1]) or os.path.join(sys.argv[1], "debate-mcp")
+          proc = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+          def send(method, params, id=None):
+              msg = {"jsonrpc": "2.0", "method": method, "params": params}
+              if id is not None:
+                  msg["id"] = id
+              proc.stdin.write(json.dumps(msg) + "\n")
+              proc.stdin.flush()
+              if id is None:
+                  return None
+              for line in proc.stdout:
+                  reply = json.loads(line)
+                  if reply.get("id") == id:
+                      return reply["result"]
+              raise RuntimeError(f"debate-mcp exited before answering {method}")
+
+          try:
+              send("initialize", {
+                  "protocolVersion": "2025-06-18",
+                  "capabilities": {},
+                  "clientInfo": {"name": "ci", "version": "0"},
+              }, 1)
+              send("notifications/initialized", {})
+              tools = {t["name"] for t in send("tools/list", {}, 2)["tools"]}
+              print(sorted(tools))
+              missing = {"submit_proposal", "post_argument", "propose_final", "respond_final", "moderator_reply"} - tools
+              assert not missing, f"missing tools: {missing}"
+          finally:
+              proc.stdin.close()
+              try:
+                  proc.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  proc.wait(timeout=5)
+          PY

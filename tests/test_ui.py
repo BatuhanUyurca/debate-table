@@ -95,6 +95,11 @@ def test_negatif_ve_buyuk_content_length_reddedilir(adres):
             c.close()
 
 
+def test_buyuk_govde_baglantiyi_koparmadan_413_doner(adres):
+    kod, govde = _istek(adres + "/api/debates", ham=b"x" * 3_000_000)
+    assert kod == 413 and b"Payload too large" in govde
+
+
 def test_bozuk_ve_nesne_olmayan_json_400_doner(adres):
     assert _istek(adres + "/api/debates", ham=b"{bozuk")[0] == 400
     assert _istek(adres + "/api/debates", ham=b"[1, 2]")[0] == 400

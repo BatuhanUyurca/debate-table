@@ -247,6 +247,7 @@ def _yaz(yol: Path | None = None) -> Iterator[sqlite3.Connection]:
 def _oku(yol: Path | None = None) -> Iterator[sqlite3.Connection]:
     conn = _baglan(yol)
     try:
+        conn.execute("BEGIN")  # bütün SELECT'ler aynı anı görsün
         yield conn
     finally:
         conn.close()

@@ -211,6 +211,7 @@ By default each debate uses `claude` and `gemini`; pass `--seats a,b` (or set Se
 - The panel's `app_*` tools (moderator actions and the full view, including blind proposals) are hidden from the model only if the host honors `visibility: ["app"]`. They are therefore only registered when `DEBATE_ENABLE_APP=1` is set; set it only on clients that render the panel. The old `DEBATE_DISABLE_APP` setting is no longer needed and is ignored.
 - Safe `textContent`-only Markdown renders headings, bullet/numbered lists, bold, inline code and fenced code blocks (HTML tags and links are intentionally not rendered).
 - Buttons and menus are available in English and Turkish only; CLI commands and errors are English. This does not limit the debate language.
+- Full debates between two agents have only been tried on Windows so far. Automated tests run on Windows, macOS and Linux.
 
 ## Contributing
 

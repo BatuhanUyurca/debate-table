@@ -211,6 +211,7 @@ Varsayılan koltuklar `claude` ve `gemini`'dir; `--seats a,b` (veya arayüzdeki 
 - Paneldeki `app_*` araçları (moderatör işlemleri ve kör öneriler dahil tam görünüm) modelden yalnızca uygulama `visibility: ["app"]` ayarına uyarsa gizlenir. Bu yüzden yalnızca `DEBATE_ENABLE_APP=1` ayarlıyken kaydedilirler; bunu yalnızca paneli çizen istemcilerde açın. Eski `DEBATE_DISABLE_APP` ayarına artık gerek yoktur ve yok sayılır.
 - Güvenli `textContent` tabanlı Markdown yalnızca başlıklar, madde/numaralı listeler, kalın metin, satır içi kod ve kod bloklarını işler (HTML etiketleri ve bağlantılar bilerek işlenmez).
 - Düğmeler ve menüler yalnızca Türkçe ve İngilizcedir; CLI komutları ve hata mesajları İngilizcedir. Bu, tartışmanın dilini kısıtlamaz.
+- İki ajanlı tam tartışmalar şimdiye kadar yalnızca Windows'da denendi. Otomatik testler Windows, macOS ve Linux'ta çalışır.
 
 ## Katkı
 
